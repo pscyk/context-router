@@ -147,3 +147,25 @@ test("redact the previous side reply before clipping and respect thread boundari
 	assert.equal(previousReply(session([side("ok"), { type: "message" }])), "-");
 	assert.equal(previousReply(session([])), "-");
 });
+
+test("native side runs expose only the side answer excerpt to the classifier", () => {
+	const task = { role: "user", content: "Build the uploader" };
+	const raw = [
+		{ type: "message", id: "main", message: task },
+		{ type: "message", id: "u", message: { role: "user", content: "side task" } },
+		{ type: "message", id: "t", message: { role: "toolResult", content: "private tool result" } },
+		{ type: "context_edit", targetId: "t", replacement: null },
+		{
+			type: "custom",
+			customType: ENTRY,
+			data: { route: "side", question: "side task", answer: "Test passed.", native: { parent: "main" } },
+		},
+	];
+	const ctx = session(raw, [task]);
+	assert.equal(projectText(ctx), task.content);
+	assert.equal(previousReply(ctx), "Test passed.");
+	assert.equal(previousReply(session([...raw, { type: "message", message: task }], [task])), "-");
+	assert.equal(parseConfig({}).sideTools, true);
+	assert.equal(parseConfig({ sideTools: false }).sideTools, false);
+	assert.throws(() => parseConfig({ sideTools: "false" }));
+});

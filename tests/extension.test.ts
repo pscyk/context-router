@@ -9,7 +9,7 @@ import contextRouter from "../index.ts";
 
 function fixture(t: TestContext, relative = false) {
 	const home = mkdtempSync(join(tmpdir(), "pi-router-ui-"));
-	writeFileSync(join(home, "config.json"), JSON.stringify({ saveHistory: true }));
+	writeFileSync(join(home, "config.json"), JSON.stringify({ saveHistory: true, sideTools: false }));
 	type Handler = (data: unknown, ctx: ExtensionContext) => unknown;
 	const hooks = new Map<string, Handler>();
 	const notices: string[] = [];

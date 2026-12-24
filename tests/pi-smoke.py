@@ -5,6 +5,7 @@ Set PI_CONTEXT_ROUTER_PACKAGE to test a different local package directory.
 Only the local .venv and model are reused. Pi settings and the route DB are temporary.
 """
 
+import argparse
 import json
 import os
 import queue
@@ -40,7 +41,7 @@ ANSWERS = [
 
 
 @contextmanager
-def mock_provider():
+def mock_provider(answers):
     """Capture what actually crossed the wire, including system messages and tools."""
     requests = []
 
@@ -54,11 +55,15 @@ def mock_provider():
                 return
             number = len(requests)
             requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            answer = ANSWERS[number] if number < len(ANSWERS) else "Unexpected request"
+            answer = answers[number] if number < len(answers) else "Unexpected request"
+            if isinstance(answer, dict):
+                delta, stop = {"tool_calls": [answer]}, "tool_calls"
+            else:
+                delta, stop = {"content": answer}, "stop"
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            for delta, finish in [({"role": "assistant", "content": answer}, None), ({}, "stop")]:
+            for delta, finish in [({"role": "assistant", **delta}, None), ({}, stop)]:
                 chunk = {
                     "id": f"chatcmpl-{number}",
                     "object": "chat.completion.chunk",
@@ -80,9 +85,9 @@ def mock_provider():
 
 
 @contextmanager
-def launch(tmp, endpoint):
+def launch(tmp, endpoint, side_tools=False, resume=None):
     agent = tmp / "agent"
-    agent.mkdir()
+    agent.mkdir(exist_ok=True)
     provider = {
         "baseUrl": endpoint,
         "api": "openai-completions",
@@ -102,10 +107,24 @@ def launch(tmp, endpoint):
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     command = [
-        "pi", "--mode", "rpc", "--model", "localtest/test", "--offline", "--tools", "read",
+        "pi", "--mode", "rpc", "--model", "localtest/test", "--offline", "--tools", "read,write",
         "--no-skills", "--no-themes", "--no-prompt-templates",
         "--no-context-files", "--no-mcp", "--no-approve",
     ]
+    if resume:
+        command.extend(["--session", resume])
+    if side_tools:
+        # A transient parent hook that a separate agent with recreated tools would miss.
+        guard = tmp / "guard.ts"
+        guard.write_text("""
+export default function(pi) {
+    pi.on("tool_call", event => {
+        if (event.toolName === "write" && event.input.path === "blocked.txt")
+            return {block: true, reason: "smoke-guard-denied"};
+    });
+}
+""")
+        command.extend(["-e", str(guard)])
     with subprocess.Popen(command, cwd=tmp, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, start_new_session=True) as process:
         records = queue.Queue()
@@ -117,8 +136,8 @@ def launch(tmp, endpoint):
 
         threading.Thread(target=read_rpc, daemon=True).start()
 
-        def call(**record):
-            return rpc(process, records, record)
+        def call(expected_reply=None, **record):
+            return rpc(process, records, record, expected_reply)
 
         try:
             yield call
@@ -132,12 +151,13 @@ def launch(tmp, endpoint):
                 raise
 
 
-def rpc(process, records, command):
+def rpc(process, records, command, expected_reply):
     """A handled prompt completes at the response. A main turn also needs agent_settled."""
     process.stdin.write(json.dumps(command).encode() + b"\n")
     process.stdin.flush()
     response = None
     settled = False
+    reply = None
     notices = []
     deadline = time.monotonic() + 60
     while True:
@@ -152,6 +172,8 @@ def rpc(process, records, command):
             response = event.get("data", {})
         elif event["type"] == "agent_settled":
             settled = True
+        elif event["type"] == "message_end" and event["message"]["role"] == "assistant":
+            reply = "".join(part["text"] for part in event["message"]["content"] if part["type"] == "text")
         elif event["type"] == "extension_ui_request" and event["method"] == "notify":
             notices.append(event["message"])
         elif event["type"] == "extension_error":
@@ -160,8 +182,10 @@ def rpc(process, records, command):
             continue
         # Manual main and retry launch a run even though Pi reports "handled".
         manual = command.get("message", "").startswith(("/router main ", "/router retry"))
-        wait = response.get("disposition") == "started" or (manual and not notices)
+        wait = expected_reply is not None or response.get("disposition") == "started" or (manual and not notices)
         if not wait or settled:
+            if expected_reply is not None:
+                assert reply == expected_reply, (command, "missing side completion", reply)
             return response, "\n".join(notices)
 
 
@@ -228,19 +252,101 @@ def check(call, requests):
     return expected
 
 
-def main():
-    if not __debug__:
-        raise SystemExit("Run without -O to enable smoke assertions")
+def write_request(call_id, path, content):
+    args = json.dumps({"path": path, "content": content})
+    return {"index": 0, "id": call_id, "type": "function", "function": {"name": "write", "arguments": args}}
+
+
+WRITE = "Write a test fixture for the retry policy."
+RESUMED = "Add a test for failed uploads after resume."
+NATIVE = [
+    ANSWERS[0],
+    write_request("call_side_denied", "blocked.txt", "blocked-payload"),
+    "Side fixture was blocked.",
+    write_request("call_side_write", "side.txt", "side-only-payload"),
+    "Side fixture saved.",
+    ANSWERS[2],
+    ANSWERS[3],
+    "Added a test after resume.",
+]
+
+
+def check_side_tools(tmp, call, requests):
+    call(type="prompt", message=PROJECT)
+    assert len(requests) == 1
+    for prompt, path, result in [
+        (SIDE, "blocked.txt", "smoke-guard-denied"),
+        ("/router side " + WRITE, "side.txt", "Successfully wrote"),
+    ]:
+        start = len(requests)
+        call(type="prompt", message=prompt, expected_reply=NATIVE[start + 1])
+        assert len(requests) == start + 2, (prompt, "expected a tool call and completion")
+        first, second = requests[start:]
+        assert {tool["function"]["name"] for tool in first["tools"]} == {"read", "write"}
+        body = json.dumps(first)
+        assert PROJECT in body and prompt.removeprefix("/router side ") in body
+        tool = second["messages"][-1]
+        assert tool["role"] == "tool" and result in str(tool["content"]), tool
+        if path == "side.txt":
+            assert (tmp / path).read_text() == "side-only-payload"
+            assert SIDE in body and NATIVE[2] in body, "missing prior side exchange"
+            for text in ("blocked.txt", "call_side_denied", "blocked-payload", "smoke-guard-denied"):
+                assert text not in body, ("raw prior tool history", text)
+        else:
+            assert not (tmp / path).exists()
+
+    _, notice = call(type="prompt", message="/router retry")
+    assert "no diverted question" in notice.lower() and len(requests) == 5, notice
+    call(type="prompt", message=FRESH)
+    fresh = requests[-1]
+    message, = fresh["messages"]
+    assert not fresh.get("tools") and message["role"] == "user"
+    assert message["content"] in (FRESH, [{"type": "text", "text": FRESH}])
+    check_main(call, requests, MAIN)
+    state, _ = call(type="get_state")
+    return state["sessionFile"]
+
+
+def check_main(call, requests, prompt):
+    before = len(requests)
+    call(type="prompt", message=prompt)
+    assert len(requests) == before + 1
+    transcript, _ = call(type="get_messages")
+    for messages in [requests[-1]["messages"], transcript["messages"]]:
+        body = json.dumps(messages)
+        for text in (PROJECT, ANSWERS[0], MAIN, prompt):
+            assert text in body, ("missing main message", text)
+        if prompt == RESUMED:
+            assert ANSWERS[3] in body, "missing pre-resume answer"
+        for text in (SIDE, WRITE, NATIVE[2], NATIVE[4], FRESH, NATIVE[5], "side.txt", "blocked.txt",
+                     "side-only-payload", "blocked-payload", "call_side", "Successfully wrote", "smoke-guard-denied"):
+            assert text not in body, ("leak into main", text)
+        assert not any(m["role"] in ("tool", "toolResult") for m in messages)
+    assert NATIVE[before] in json.dumps(transcript["messages"])
+
+
+def run(side_tools):
     source = Path(os.environ.get("PI_CONTEXT_ROUTER_DIR", "~/.pi/agent/context-router")).expanduser().resolve()
     with tempfile.TemporaryDirectory(prefix="pi-context-router-test-") as folder:
         tmp = Path(folder)
         router = tmp / "router"
         router.mkdir()
-        (router / "config.json").write_text(json.dumps({"saveHistory": True}))
+        if not side_tools:
+            (router / "config.json").write_text(json.dumps({"saveHistory": True, "sideTools": False}))
         for name in (".venv", "model"):
             (router / name).symlink_to((source / name).resolve(strict=True), target_is_directory=True)
-        with mock_provider() as (endpoint, requests), launch(tmp, endpoint) as call:
-            expected = check(call, requests)
+        with mock_provider(NATIVE if side_tools else ANSWERS) as (endpoint, requests):
+            if side_tools:
+                with launch(tmp, endpoint, side_tools=True) as call:
+                    session = check_side_tools(tmp, call, requests)
+                assert Path(session).is_file()
+                with launch(tmp, endpoint, side_tools=True, resume=session) as call:
+                    check_main(call, requests, RESUMED)
+                assert len(requests) == len(NATIVE)
+                print("PASS: permission hook, side follow-up, write, retry blocked, fresh, isolation before and after resume")
+                return
+            with launch(tmp, endpoint) as call:
+                expected = check(call, requests)
         uri = (router / "routes.sqlite").as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             rows = db.execute("SELECT route, role, text FROM messages ORDER BY id").fetchall()
@@ -249,4 +355,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if not __debug__:
+        raise SystemExit("Run without -O to enable smoke assertions")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--side-tools", action="store_true", help="Run only the default tool-enabled side test")
+    args = parser.parse_args()
+    if not args.side_tools:
+        run(False)
+    run(True)
