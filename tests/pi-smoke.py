@@ -34,6 +34,8 @@ ANSWERS = [
     "Shortcut test added.",
     "The next attempt might succeed.",
     "Main agent reviewed the failure.",
+    "An independent answer.",
+    "Usual main response.",
 ]
 
 
@@ -158,7 +160,7 @@ def rpc(process, records, command):
             continue
         # Manual main and retry launch a run even though Pi reports "handled".
         manual = command.get("message", "").startswith(("/router main ", "/router retry"))
-        wait = response.get("disposition") == "started" or manual
+        wait = response.get("disposition") == "started" or (manual and not notices)
         if not wait or settled:
             return response, "\n".join(notices)
 
@@ -215,6 +217,13 @@ def check(call, requests):
     turn("side", "/router side " + question)
     main = turn("main", "/router retry", retry_question=question)
     assert main.count(question) == 1 and ANSWERS[-2] not in main, "retry should send only the question"
+    turn("fresh", "/router fresh What color is the sky?")
+    call(type="prompt", message="/router off")
+    call(type="prompt", message="/router on")
+    # An old side question must not be reissued after disabling automatic routing.
+    _, notice = call(type="prompt", message="/router retry")
+    assert "no diverted question" in notice.lower(), notice
+    turn("main", "Can you add a test that covers the new limit?")
     assert len(requests) == len(ANSWERS)
     return expected
 
