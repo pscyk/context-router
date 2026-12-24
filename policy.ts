@@ -1,4 +1,5 @@
 import { routes, type Prediction, type Route } from "./types.ts";
+import { containsCredential, redactCredentials } from "./text.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 export type Decision = { route: Route; reason: string; prediction?: Prediction };
@@ -51,6 +52,7 @@ function requestsAction(message: string) {
 export function beforeModel(message: string, project: string): Decision | undefined {
 	if (!project) return { route: "main", reason: "first project message" };
 	if (message.length > 1200 || message.includes("```")) return { route: "main", reason: "long or code input" };
+	if (containsCredential(message)) return { route: "main", reason: "possible credential" };
 	if (requestsAction(message)) return { route: "main", reason: "action or constraint" };
 }
 
@@ -67,7 +69,8 @@ export function decide(prediction: Prediction, minScore: number, minMargin: numb
 // The first instruction anchors the project. The most recent tells us what changed.
 export function projectText(ctx: Pick<ExtensionContext, "sessionManager">): string {
 	const messages = ctx.sessionManager.buildSessionProjection().messages;
-	const prompts: string[] = [];
+	let first = "";
+	let latest = "";
 	for (const msg of messages) {
 		if (msg.role !== "user") continue;
 		const text =
@@ -77,9 +80,13 @@ export function projectText(ctx: Pick<ExtensionContext, "sessionManager">): stri
 						.filter((part) => part.type === "text")
 						.map((part) => part.text)
 						.join(" ");
-		if (text.trim()) prompts.push(text.trim().replace(/\s+/g, " ").slice(0, 270));
+		const prompt = text.trim();
+		if (!prompt) continue;
+		first ||= prompt;
+		latest = prompt;
 	}
-	return [...new Set([prompts[0], prompts.at(-1)])].filter(Boolean).join(" ");
+	const excerpts = [first, latest].map((text) => redactCredentials(text).replace(/\s+/g, " ").slice(0, 270));
+	return [...new Set(excerpts)].filter(Boolean).join(" ");
 }
 
 export function isExchange(data: unknown): data is Exchange {
@@ -107,4 +114,9 @@ export function recent(ctx: Pick<ExtensionContext, "sessionManager">): Exchange[
 			break;
 	}
 	return turns;
+}
+
+export function previousReply(ctx: Pick<ExtensionContext, "sessionManager">): string {
+	const reply = recent(ctx).at(-1)?.answer.trim();
+	return reply ? redactCredentials(reply).slice(0, 320) : "-";
 }

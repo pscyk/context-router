@@ -97,3 +97,18 @@ test("timing out rejects queued requests and allows a clean restart", async (t) 
 	t.mock.timers.reset();
 	assert.equal((await service.classify(input("side"))).ms, 1);
 });
+
+test("caller can cancel before sending or stop a hung worker and restart", { timeout: 3000 }, async (t) => {
+	const service = fixture(t);
+	await assert.rejects(service.classify(input("main"), AbortSignal.abort()), { name: "AbortError" });
+	const completed = new AbortController();
+	assert.equal((await service.classify(input("side"), completed.signal)).ms, 1);
+	completed.abort();
+	assert.equal((await service.classify(input("main"))).ms, 2);
+	const caller = new AbortController();
+	const pending = service.classify(input("hang"), caller.signal);
+	const queued = service.classify(input("fresh"));
+	caller.abort();
+	await Promise.all([pending, queued].map((p) => assert.rejects(p, { name: "AbortError" })));
+	assert.equal((await service.classify(input("fresh"))).ms, 1);
+});

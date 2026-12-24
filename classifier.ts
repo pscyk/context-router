@@ -7,7 +7,7 @@ type Options = { python: string; worker: string; model: string };
 type Request = {
 	resolve: (result: Prediction) => void;
 	reject: (err: Error) => void;
-	timer: ReturnType<typeof setTimeout>;
+	cleanup: () => void;
 };
 type Worker = {
 	child: ChildProcessByStdio<Writable, Readable, null>;
@@ -24,7 +24,8 @@ export class Classifier implements RouteClassifier {
 		this.options = options;
 	}
 
-	async classify({ project, previous, message }: ClassifierInput): Promise<Prediction> {
+	async classify({ project, previous, message }: ClassifierInput, signal?: AbortSignal): Promise<Prediction> {
+		signal?.throwIfAborted();
 		if (this.closed) throw new Error("Laya classifier is closed");
 		if (!message.trim() || [project, previous, message].reduce((n, s) => n + Buffer.byteLength(s), 0) > 16_384) {
 			throw new Error("Laya input is empty or too large");
@@ -36,7 +37,13 @@ export class Classifier implements RouteClassifier {
 		// invalidates the whole queue so a stale result can never answer a new turn.
 		return new Promise<Prediction>((resolve, reject) => {
 			const timer = setTimeout(() => this.stop(worker, "timed out"), worker.ready ? 5_000 : 20_000);
-			worker.queue.push({ resolve, reject, timer });
+			const abort = () => this.stop(worker, new DOMException("Laya classification cancelled", "AbortError"));
+			signal?.addEventListener("abort", abort, { once: true });
+			const cleanup = () => {
+				clearTimeout(timer);
+				signal?.removeEventListener("abort", abort);
+			};
+			worker.queue.push({ resolve, reject, cleanup });
 			worker.child.stdin.write(line + "\n");
 		});
 	}
@@ -69,18 +76,18 @@ export class Classifier implements RouteClassifier {
 				return failed();
 			}
 			worker.ready = true;
-			clearTimeout(request.timer);
+			request.cleanup();
 			worker.queue.shift();
 		});
 		return worker;
 	}
 
-	private stop(worker: Worker, reason: string): void {
+	private stop(worker: Worker, reason: string | Error): void {
 		if (worker !== this.worker) return;
 		this.worker = undefined;
 		for (const request of worker.queue) {
-			clearTimeout(request.timer);
-			request.reject(new Error("Laya worker " + reason));
+			request.cleanup();
+			request.reject(typeof reason === "string" ? new Error("Laya worker " + reason) : reason);
 		}
 		worker.queue.length = 0;
 		worker.child.kill("SIGKILL");

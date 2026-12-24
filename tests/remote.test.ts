@@ -122,3 +122,26 @@ test("close aborts every active call and blocks new requests", async () => {
 	assert.equal(mock.requests.length, 2);
 	assert.ok(mock.requests.every(([, , options]) => options?.signal?.aborted));
 });
+
+test(
+	"caller cancellation interrupts a provider that ignores the signal and leaves future calls usable",
+	{ timeout: 3000 },
+	async () => {
+		let hung = true;
+		const mock = mockRegistry(() => (hung ? new Promise(() => {}) : success));
+		const classifier = new RemoteClassifier(config, mock.registry);
+		await assert.rejects(classifier.classify(input, AbortSignal.abort()), { name: "AbortError" });
+		assert.equal(mock.lookups.length, 0);
+		const caller = new AbortController();
+		const pending = classifier.classify(input, caller.signal);
+		caller.abort();
+		await assert.rejects(pending, { name: "AbortError" });
+		assert.ok(mock.requests[0][2]?.signal?.aborted);
+		hung = false;
+		const completed = new AbortController();
+		assert.equal((await classifier.classify(input, completed.signal)).route, "side");
+		completed.abort();
+		assert.equal(mock.requests[1][2]?.signal?.aborted, false);
+		classifier.close();
+	},
+);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConfig } from "../config.ts";
-import { beforeModel, decide, ENTRY, projectText, recent } from "../policy.ts";
+import { beforeModel, decide, ENTRY, previousReply, projectText, recent } from "../policy.ts";
 
 const project = "We are adding shortcuts to a terminal.";
 test("project setup, code, requests for changes and constraints stay actionable", () => {
@@ -104,4 +104,46 @@ test("classification uses only the first and latest projected user text", () => 
 	);
 	assert.equal(projectText(ctx), "start update");
 	assert.equal(projectText(session([], [user("first")])), "first");
+});
+
+test("likely credentials bypass automatic classification", () => {
+	for (const message of [
+		"Can you explain PASSWORD=example?",
+		'{"apiKey": "hidden"}',
+		'{"accessToken": "secret"}',
+		"My API key is abcdefg",
+		"Why did ACCESS_TOKEN=test fail?",
+		"How does Authorization: Bearer xyz work?",
+		"How do I rotate sk-test123456789?",
+		"-----BEGIN OPENSSH PRIVATE KEY-----",
+		"Why does pass\x1b[31mword\x1b[0m: hidden fail?",
+	]) {
+		assert.equal(beforeModel(message, project)?.route, "main", message);
+	}
+	assert.equal(beforeModel("How does password hashing work?", project), undefined);
+});
+
+test("redact whole first and latest prompts before clipping", () => {
+	const user = (content: unknown) => ({ role: "user", content });
+	const first = user("first private " + "a".repeat(270) + " API_KEY=example");
+	const latest = user([{ type: "text", text: "last private " + "b".repeat(270) + " token: example" }]);
+	const clean = user("ordinary prompt");
+	const omitted = "[sensitive excerpt omitted]";
+	assert.equal(projectText(session([], [first, clean])), omitted + " ordinary prompt");
+	assert.equal(projectText(session([], [clean, latest])), "ordinary prompt " + omitted);
+	assert.equal(projectText(session([], [first, clean, latest])), omitted);
+});
+
+test("redact the previous side reply before clipping and respect thread boundaries", () => {
+	const side = (answer: string) => ({
+		type: "custom",
+		customType: ENTRY,
+		data: { route: "side", question: "why?", answer },
+	});
+	const secret = side("private " + "x".repeat(320) + " -----BEGIN RSA PRIVATE KEY-----");
+	assert.equal(previousReply(session([secret])), "[sensitive excerpt omitted]");
+	assert.equal(previousReply(session([secret, side("ok")])), "ok");
+	assert.equal(previousReply(session([side("x".repeat(500))])), "x".repeat(320));
+	assert.equal(previousReply(session([side("ok"), { type: "message" }])), "-");
+	assert.equal(previousReply(session([])), "-");
 });

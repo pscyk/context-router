@@ -156,3 +156,15 @@ test("partial answers are labeled, failed calls never expose raw provider errors
 		});
 	}
 });
+
+test("redaction covers prior side turns and project excerpts before clipping", () => {
+	const hidden = "private " + "x".repeat(1300) + " password: example";
+	const { ctx } = fakePi([{ role: "user", content: hidden }]);
+	const context = buildAnswerContext(ctx, {
+		...question,
+		history: [{ question: "private API_KEY=example", answer: hidden }],
+	});
+	const body = JSON.stringify(context.messages);
+	assert.doesNotMatch(body, /private|example/);
+	assert.equal(body.match(/sensitive excerpt omitted/g)?.length, 3);
+});

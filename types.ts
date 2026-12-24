@@ -5,7 +5,7 @@ export type Prediction = { route: Route; probabilities: Record<Route, number>; m
 export type RemoteConfig = { provider: string; model: string; timeoutMs: number };
 
 export interface RouteClassifier {
-	classify(input: ClassifierInput): Promise<Prediction>;
+	classify(input: ClassifierInput, signal?: AbortSignal): Promise<Prediction>;
 	close(): void;
 }
 

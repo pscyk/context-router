@@ -35,7 +35,8 @@ export class RemoteClassifier implements RouteClassifier {
 		this.registry = registry;
 	}
 
-	async classify({ project, previous, message }: ClassifierInput): Promise<Prediction> {
+	async classify({ project, previous, message }: ClassifierInput, caller?: AbortSignal): Promise<Prediction> {
+		caller?.throwIfAborted();
 		if (this.closed) throw new Error("Pi classifier closed");
 		if (!message.trim() || Buffer.byteLength(project + previous + message) > 16_384) {
 			throw new Error("Classifier input is empty or too large");
@@ -53,11 +54,15 @@ export class RemoteClassifier implements RouteClassifier {
 		const controller = new AbortController();
 		this.pending.add(controller);
 		const { signal } = controller;
-		const timer = setTimeout(() => controller.abort(), timeoutMs);
+		const abort = () => controller.abort();
+		const timer = setTimeout(abort, timeoutMs);
+		caller?.addEventListener("abort", abort, { once: true });
 		// Keep the deadline even when a custom provider ignores cancellation.
+		let rejectCancelled!: () => void;
 		const cancelled = new Promise<never>((_, reject) => {
-			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+			rejectCancelled = () => reject(signal.reason);
 		});
+		signal.addEventListener("abort", rejectCancelled, { once: true });
 		let result: ClassifierResult;
 		try {
 			result = await Promise.race([
@@ -75,10 +80,13 @@ export class RemoteClassifier implements RouteClassifier {
 		} catch {
 			// A provider failure can contain raw state, credentials or network details.
 			if (this.closed) throw new Error("Pi classifier closed");
+			caller?.throwIfAborted();
 			if (signal.aborted) throw new Error("Pi classifier timed out");
 			throw new Error("Pi classification request failed");
 		} finally {
 			clearTimeout(timer);
+			caller?.removeEventListener("abort", abort);
+			signal.removeEventListener("abort", rejectCancelled);
 			this.pending.delete(controller);
 		}
 		if (result?.stopReason !== "stop") throw new Error("Pi classification request failed");

@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { redactCredentials } from "./text.ts";
 
 type AnswerInput = {
 	route: "side" | "fresh";
@@ -24,14 +25,8 @@ function visibleText(content: string | readonly { type: string; text?: string }[
 	return stripVTControlCharacters(text).trim();
 }
 
-// Best-effort filtering only. Even a short excerpt may contain sensitive data.
-const credentialAssignment = /(?:\b|_)(?:authorization|cookie|password|secret|token|api[_-]?key)\b["']?\s*[:=]/i;
-const credentialValue = /-----BEGIN [\w ]*PRIVATE KEY|\bBearer\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[\w-]{12,}/i;
-
-function excerpt(text: string, limit: number): string {
-	if (credentialAssignment.test(text) || credentialValue.test(text)) {
-		return "[sensitive excerpt omitted]";
-	}
+function excerpt(source: string, limit: number): string {
+	const text = redactCredentials(source);
 	if (text.length <= limit) return text;
 	const head = Math.floor(limit / 2);
 	const tail = limit - head - 1;

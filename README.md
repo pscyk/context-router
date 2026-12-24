@@ -47,7 +47,7 @@ Create `~/.pi/agent/context-router/config.json` and run `/reload`. All fields ar
 
 Keep keys out of the JSON file. The first slash separates provider from model. A custom Pi agent directory moves the config with it. Set `PI_CONTEXT_ROUTER_DIR` to an absolute path to override the whole router directory.
 
-Remote classifiers receive the message, short excerpts of the first and latest visible project prompts, and up to 320 characters of the latest consecutive side reply. This also applies when the result is fresh. Use `/router fresh` to bypass classification entirely. A local classifier only makes the routing decision local. Generation still uses the selected Pi provider.
+Remote classifiers receive the message, short excerpts of the first and latest visible project prompts, and up to 320 characters of the latest consecutive side reply. The router skips classification for recognizable credentials and filters likely secrets from earlier excerpts before clipping. Filtering is best effort. A remote classifier can still see sensitive text even when it chooses fresh. Use `/router fresh` to bypass classification entirely. A local classifier only makes the routing decision local. Generation still uses the selected Pi provider.
 
 ## Use
 
@@ -64,7 +64,7 @@ Automatic routing covers idle text input in the terminal and RPC. Print mode, im
 
 ## Storage
 
-Pi's own session files can contain side questions and replies even when SQLite is off. Treat exports as private. With `saveHistory` enabled, `routes.sqlite` in the router directory stores an additional plaintext copy of visible user and assistant text and decisions. It skips tool messages, hidden reasoning, and image blocks. SQLite is disabled for `--no-session`. Deleting Pi sessions does not delete the independent SQLite history.
+Pi's own session files can contain side questions and replies even when SQLite is off. Treat exports as private. With `saveHistory` enabled, `routes.sqlite` in the router directory stores an additional plaintext copy of visible user and assistant text and decisions. It skips tool messages, hidden reasoning, and image blocks. SQLite is disabled for `--no-session`. Turning the router off pauses SQLite logging for every route, including manual questions. Deleting Pi sessions does not delete the independent SQLite history.
 
 ## Development
 

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import {
 	getAgentDir,
@@ -6,10 +6,20 @@ import {
 	type ExtensionAPI,
 	type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Box, Markdown, Text } from "@earendil-works/pi-tui";
+import { Box, Markdown, Text, matchesKey } from "@earendil-works/pi-tui";
 import { answer } from "./answer.ts";
 import { defaults, readConfig } from "./config.ts";
-import { beforeModel, decide, ENTRY, isExchange, projectText, recent, type Decision, type Exchange } from "./policy.ts";
+import {
+	beforeModel,
+	decide,
+	ENTRY,
+	isExchange,
+	projectText,
+	recent,
+	previousReply,
+	type Decision,
+	type Exchange,
+} from "./policy.ts";
 import { createClassifier, setupScript } from "./runtime.ts";
 import { Store } from "./store.ts";
 import type { RouteClassifier } from "./types.ts";
@@ -46,7 +56,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 		text: string,
 		parent = ctx.sessionManager.getLeafId(),
 	) {
-		if (!store || !text) return;
+		if (!config.enabled || !store || !text) return;
 		try {
 			store.save(ctx.sessionManager.getSessionId(), parent, decision, role, text);
 		} catch {
@@ -58,7 +68,14 @@ export default function contextRouter(pi: ExtensionAPI) {
 
 	pi.on("session_start", (_event, ctx) => {
 		close();
+		ctx.ui.setStatus(statusKey, undefined);
 		warned = invalid = false;
+		if (!isAbsolute(home)) {
+			invalid = true;
+			config = { ...defaults, enabled: false };
+			ctx.ui.notify("Router disabled. PI_CONTEXT_ROUTER_DIR must be an absolute path.", "warning");
+			return;
+		}
 		try {
 			config = readConfig(home);
 		} catch {
@@ -109,18 +126,18 @@ export default function contextRouter(pi: ExtensionAPI) {
 		log(ctx, decision, message.role, text);
 	});
 
-	async function classify(ctx: ExtensionContext, message: string): Promise<Decision> {
+	async function classify(ctx: ExtensionContext, message: string, signal: AbortSignal): Promise<Decision> {
 		const project = projectText(ctx);
 		const direct = beforeModel(message, project);
 		if (direct) return direct;
 		try {
 			classifier ??= createClassifier(config, home, ctx);
-			const previous = recent(ctx).at(-1)?.answer.slice(0, 320) || "-";
-			const prediction = await classifier.classify({ project, previous, message });
+			const previous = previousReply(ctx);
+			const prediction = await classifier.classify({ project, previous, message }, signal);
 			warned = false;
 			return decide(prediction, config.minScore, config.minMargin);
 		} catch (e) {
-			if (!warned && !active?.signal.aborted) {
+			if (!warned && !signal.aborted) {
 				ctx.ui.notify(
 					`Router kept this on main. ${e instanceof Error ? e.message : "Classification failed."}`,
 					"warning",
@@ -138,7 +155,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 		const off =
 			ctx.mode === "tui"
 				? ctx.ui.onTerminalInput((data) => {
-						if (data === "\x1b") {
+						if (matchesKey(data, "escape")) {
 							controller.abort();
 							return { consume: true };
 						}
@@ -146,7 +163,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 				: undefined;
 		try {
 			ctx.ui.setStatus(statusKey, "Routing…");
-			const decision: Decision = manual ? { route: manual, reason: "manual" } : await classify(ctx, message);
+			const decision: Decision = manual ? { route: manual, reason: "manual" } : await classify(ctx, message, signal);
 			if (signal.aborted) return true;
 			last = decision;
 			const { route } = decision;
@@ -184,30 +201,34 @@ export default function contextRouter(pi: ExtensionAPI) {
 			if (active === controller) {
 				active = undefined;
 				ctx.ui.setStatus(statusKey, undefined);
-				if (signal.aborted) ctx.ui.notify("Router cancelled.", "info");
+				if (signal.aborted) {
+					last = retry = undefined;
+					ctx.ui.notify("Router cancelled.", "info");
+				}
 			}
 		}
 	}
 
 	pi.on("input", async (event, ctx) => {
-		const message = event.text.trim();
-		if (
-			!ctx.hasUI ||
-			!config.enabled ||
-			event.source === "extension" ||
-			event.images?.length ||
-			event.streamingBehavior ||
-			!ctx.isIdle() ||
-			!message ||
-			/^[!/]/.test(message)
-		) {
-			if (event.source !== "extension") last = retry = undefined;
+		if (!ctx.hasUI) return { action: "continue" };
+		if (event.source === "extension") {
+			// Never swallow another extension's input or append a late side reply to its turn.
+			active?.abort();
 			return { action: "continue" };
 		}
+
+		// Pi remains idle during our separate call. Check our own lock first,
+		// including when automatic routing is off but a manual question is pending.
 		if (active) {
-			ctx.ui.notify("Router busy. Cancel with Esc before sending another message.", "warning");
-			if (ctx.mode === "tui") ctx.ui.setEditorText(event.text);
+			ctx.ui.notify("Router busy. Wait or cancel with Esc, then resend your message.", "warning");
+			if (ctx.mode === "tui" && event.text) ctx.ui.setEditorText(event.text);
 			return { action: "handled" };
+		}
+		const message = event.text.trim();
+		if (!message && !event.images?.length) return { action: "continue" };
+		if (!config.enabled || event.images?.length || event.streamingBehavior || !ctx.isIdle() || /^[!/]/.test(message)) {
+			last = retry = undefined;
+			return { action: "continue" };
 		}
 		return (await intercept(ctx, message)) ? { action: "handled" } : { action: "continue" };
 	});
@@ -220,14 +241,14 @@ export default function contextRouter(pi: ExtensionAPI) {
 				const detail = last ? `Last route: ${last.route} (${last.reason})` : "No routed turns yet.";
 				const timing = last?.prediction ? ` · ${Math.round(last.prediction.ms)} ms` : "";
 				ctx.ui.notify(
-					`Router ${config.enabled ? "on" : "off"} · ${config.classifier} · SQLite ${store ? "on" : "off"}\n${detail}${timing}\n${help}`,
+					`Router ${config.enabled ? "on" : "off"} · ${config.classifier} · SQLite ${store && config.enabled ? "on" : "off"}\n${detail}${timing}\n${help}`,
 					"info",
 				);
 				return;
 			}
 			if (active || !ctx.isIdle()) return ctx.ui.notify("Wait for the current answer to finish.", "warning");
+			if (invalid) return ctx.ui.notify("Fix the router path or config, then /reload.", "warning");
 			if (command === "on" || command === "off") {
-				if (invalid) return ctx.ui.notify("Fix config.json and /reload first.", "warning");
 				config.enabled = command === "on";
 				if (!config.enabled) {
 					classifier?.close();
