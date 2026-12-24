@@ -68,6 +68,9 @@ test("automatic retry sees the original question but no failed output or placeho
 		{ role: "custom", content: "Side hook data" },
 	]);
 	const contextEntries = [{ sourceEntry: { ...marker, id: "retry" }, messages: [{}] }];
-	const cleared = fire("agent_before_settle", { outcome: "error", entries: [], context: { contextEntries } });
-	assert.deepEqual(cleared?.entries, [{ type: "context_edit", targetId: "retry", replacement: null }]);
+	for (const outcome of ["error", "aborted", "completed"]) {
+		if (outcome === "completed") fire("agent_settled", { aborted: true });
+		const cleared = fire("agent_before_settle", { outcome, entries: [], context: { contextEntries } });
+		assert.deepEqual(cleared?.entries, [{ type: "context_edit", targetId: "retry", replacement: null }]);
+	}
 });

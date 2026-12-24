@@ -93,13 +93,15 @@ export function registerSideTurns(pi: ExtensionAPI) {
 	});
 
 	pi.on("agent_before_settle", (event) => {
-		if (!run || event.outcome !== "error") return;
+		// An abort during retry backoff can skip settlement. Drop leftover
+		// placeholders at the next boundary as well, even in a main turn.
+
 		const entries = [...event.entries];
 		for (const { sourceEntry, messages } of event.context.contextEntries) {
 			if (sourceEntry.type === "custom_message" && sourceEntry.customType === RETRY && messages.length)
 				entries.push({ type: "context_edit", targetId: sourceEntry.id, replacement: null });
 		}
-		return { entries };
+		if (entries.length !== event.entries.length) return { entries };
 	});
 
 	pi.on("agent_settled", (event, ctx) => {
