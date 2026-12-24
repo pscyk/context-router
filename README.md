@@ -4,7 +4,7 @@ Keep asking questions in the same Pi window while keeping your coding agent focu
 
 | Route | Example while building a file uploader | What happens |
 | --- | --- | --- |
-| Main | “Follow [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) throughout this project. Give every loop an explicit upper bound.” | Pi keeps the instruction in the project conversation for future coding tasks. |
+| Main | “Follow [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) throughout this project. Give every loop an explicit upper bound.” | Pi can use tools and keeps this rule in context for later turns in the conversation. |
 | Side | “Why do we stop retrying after three attempts?” | Your selected Pi model sees recent project excerpts and can answer follow-ups. It has no tools. |
 | Fresh | “Why do cats knead blankets?” | Your selected Pi model gets just this question, with no project history or tools. |
 
