@@ -5,6 +5,7 @@ export const defaults = {
 	classifier: "laya",
 	enabled: true,
 	saveHistory: false,
+	sideTools: true,
 	minScore: 0.45,
 	minMargin: 0.1,
 	timeoutMs: 5000,
@@ -21,7 +22,8 @@ export function parseConfig(input: unknown): Config {
 	if (typeof classifier !== "string" || (classifier !== "laya" && !/^[^/\s]+\/\S+$/.test(classifier))) {
 		throw new Error("Use laya or a Pi provider/model for classifier");
 	}
-	if (typeof enabled !== "boolean" || typeof saveHistory !== "boolean") throw new Error("Expected boolean options");
+	if (typeof config.sideTools !== "boolean" || typeof enabled !== "boolean" || typeof saveHistory !== "boolean")
+		throw new Error("Expected boolean options");
 	if (![minScore, minMargin].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) {
 		throw new Error("Scores must be between 0 and 1");
 	}

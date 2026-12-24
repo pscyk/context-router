@@ -21,6 +21,7 @@ import {
 	type Exchange,
 } from "./policy.ts";
 import { createClassifier, setupScript } from "./runtime.ts";
+import { registerSideTurns } from "./side.ts";
 import { Store } from "./store.ts";
 import type { RouteClassifier } from "./types.ts";
 
@@ -38,8 +39,10 @@ export default function contextRouter(pi: ExtensionAPI) {
 	let settingUp = false;
 	let warned = false;
 	let invalid = false;
+	const side = registerSideTurns(pi);
 
 	function close() {
+		side.reset();
 		active?.abort();
 		active = undefined;
 		classifier?.close();
@@ -93,12 +96,13 @@ export default function contextRouter(pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", close);
 	pi.on("session_tree", () => {
+		side.reset();
 		active?.abort();
 		last = retry = undefined;
 	});
 
 	pi.registerEntryRenderer<Exchange>(ENTRY, ({ data }, _options, theme) => {
-		if (!isExchange(data)) return;
+		if (!isExchange(data) || data.native) return;
 		const box = new Box(1, 1, (line) => theme.bg("customMessageBg", line));
 		const tag = theme.fg("accent", theme.bold(data.route === "side" ? "Side" : "Fresh"));
 		box.addChild(new Text(`${tag} · read-only   ${stripVTControlCharacters(data.question)}`, 0, 0));
@@ -110,7 +114,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 	// text is recorded. Tool calls, images and private reasoning stay out.
 	pi.on("message_end", ({ message }, ctx) => {
 		// Pi calls message_end before appending the message. The current leaf is its parent.
-		if (message.role === "user") {
+		if (message.role === "user" && !side.decision) {
 			retry = undefined;
 			if (last?.route !== "main") last = { route: "main", reason: "Pi" };
 		}
@@ -122,7 +126,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 						.filter((c) => c.type === "text")
 						.map((c) => c.text)
 						.join("\n");
-		const decision: Decision = last?.route === "main" ? last : { route: "main", reason: "Pi" };
+		const decision: Decision = side.decision ?? (last?.route === "main" ? last : { route: "main", reason: "Pi" });
 		log(ctx, decision, message.role, text);
 	});
 
@@ -171,6 +175,13 @@ export default function contextRouter(pi: ExtensionAPI) {
 				retry = undefined;
 				return false;
 			}
+			if (route === "side" && config.sideTools && pi.getActiveTools().length) {
+				// Pass through to the existing Pi agent. Never automatically replay
+				// an action-capable side turn with /router retry.
+				retry = undefined;
+				side.schedule(message, decision);
+				return false;
+			}
 			retry = message;
 			ctx.ui.setStatus(statusKey, `${route} · read-only · Esc to cancel`);
 			const reply = await answer(ctx, {
@@ -211,6 +222,8 @@ export default function contextRouter(pi: ExtensionAPI) {
 
 	pi.on("input", async (event, ctx) => {
 		if (!ctx.hasUI) return { action: "continue" };
+		// A failed Pi preflight can return to idle without agent_settled.
+		if (ctx.isIdle() && event.source !== "extension") side.reset();
 		if (event.source === "extension") {
 			// Never swallow another extension's input or append a late side reply to its turn.
 			active?.abort();
@@ -219,7 +232,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 
 		// Pi remains idle during our separate call. Check our own lock first,
 		// including when automatic routing is off but a manual question is pending.
-		if (active) {
+		if (active || side.decision) {
 			ctx.ui.notify("Router busy. Wait or cancel with Esc, then resend your message.", "warning");
 			if (ctx.mode === "tui" && event.text) ctx.ui.setEditorText(event.text);
 			return { action: "handled" };
@@ -237,11 +250,12 @@ export default function contextRouter(pi: ExtensionAPI) {
 		description: "Inspect or override context routing. " + help,
 		handler: async (args, ctx) => {
 			const [, command = "status", text = ""] = /^(\S+)(?:\s+([\s\S]+))?$/.exec(args.trim()) ?? [];
+			if (ctx.isIdle()) side.reset();
 			if (command === "status") {
 				const detail = last ? `Last route: ${last.route} (${last.reason})` : "No routed turns yet.";
 				const timing = last?.prediction ? ` · ${Math.round(last.prediction.ms)} ms` : "";
 				ctx.ui.notify(
-					`Router ${config.enabled ? "on" : "off"} · ${config.classifier} · SQLite ${store && config.enabled ? "on" : "off"}\n${detail}${timing}\n${help}`,
+					`Router ${config.enabled ? "on" : "off"} · ${config.classifier} · Side tools ${config.sideTools ? "on" : "off"} · SQLite ${store && config.enabled ? "on" : "off"}\n${detail}${timing}\n${help}`,
 					"info",
 				);
 				return;
@@ -281,7 +295,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 				retry = undefined;
 				pi.sendUserMessage(prompt);
 			} else if ((command === "side" || command === "fresh") && text && ctx.hasUI) {
-				await intercept(ctx, text, command);
+				if (!(await intercept(ctx, text.trim(), command))) pi.sendUserMessage(text);
 			} else {
 				ctx.ui.notify(help, "info");
 			}

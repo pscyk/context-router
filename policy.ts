@@ -3,10 +3,15 @@ import { containsCredential, redactCredentials } from "./text.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 export type Decision = { route: Route; reason: string; prediction?: Prediction };
-export type Exchange = { route: "side" | "fresh"; question: string; answer: string };
+export type Exchange = {
+	route: "side" | "fresh";
+	question: string;
+	answer: string;
+	native?: { parent: string | null };
+};
 export const ENTRY = "pi-context-router.exchange.v1";
 
-// Keep requests like "could you add a test?" in the tool-enabled thread.
+// Keep direct action requests on main unless the user explicitly selects side.
 const preamble =
 	/^(?:(?:hey|ok(?:ay)?|yes|yeah|please|actually|also|now|and|then|so|sure|go ahead and|(?:can|could|would|will) (?:you|we))[,!.?\s]+)*/i;
 const actionVerbs = new Set([
@@ -105,6 +110,13 @@ export function recent(ctx: Pick<ExtensionContext, "sessionManager">): Exchange[
 		if (e.type === "custom" && e.customType === ENTRY && isExchange(e.data)) {
 			if (e.data.route === "fresh") break;
 			turns.unshift(e.data);
+			// A native exchange has its own branch entries and context edits. Jump
+			// over exactly those entries to find a preceding side exchange.
+			if (e.data.native) {
+				const id = e.data.native.parent;
+				if (!id) break;
+				while (i > 0 && branch[i - 1].id !== id) i--;
+			}
 		} else if (
 			e.type === "message" ||
 			e.type === "compaction" ||

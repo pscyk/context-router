@@ -5,10 +5,10 @@ Keep asking questions in the same Pi window while keeping your coding agent focu
 | Route | Example while building a file uploader | What happens |
 | --- | --- | --- |
 | Main | “Follow [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) throughout this project. Give every loop an explicit upper bound.” | Pi can use tools and keeps this rule in context for later turns in the conversation. |
-| Side | “Why do we stop retrying after three attempts?” | Your selected Pi model sees recent project excerpts and can answer follow-ups. It has no tools. |
+| Side | “Why do we stop retrying after three attempts?” | Pi can inspect the project with its usual tools. The exchange stays out of later main turns. |
 | Fresh | “Why do cats knead blankets?” | Your selected Pi model gets just this question, with no project history or tools. |
 
-Side and fresh answers appear inline. Pi stores them as custom entries outside the main model's conversation. The classifier chooses the route. Your normal Pi model writes the answers.
+For a one-off task, try `/router side Add a regression test for the keyboard shortcut and run it.` Pi can write the test and run it with the tools you already have enabled. **The file stays on disk.** The question, answer, tool calls and tool output stay out of later main requests. The classifier chooses a route for ordinary messages. Your selected Pi model handles the work.
 
 ## Install
 
@@ -31,6 +31,7 @@ Create `~/.pi/agent/context-router/config.json` and run `/reload`. All fields ar
 {
   "classifier": "laya",
   "enabled": true,
+  "sideTools": true,
   "saveHistory": false,
   "minScore": 0.45,
   "minMargin": 0.1,
@@ -53,18 +54,24 @@ Remote classifiers receive the message, short excerpts of the first and latest v
 
 - `/router status` shows the classifier, the last decision and whether SQLite is active.
 - `/router main <message>`, `/router side <question>` and `/router fresh <question>` force one route.
-- `/router retry` sends the last diverted question to the main agent once, with tools. It leaves the side answer out.
+- `/router retry` resends a tool-free question to main once. A side turn with tools cannot be retried this way, to avoid repeating file changes.
 - `/router off` and `/router on` control automatic routing for this session. Press Escape in the terminal to cancel a side answer.
 
-The first ordinary prompt starts the project. Recognized action requests, long prompts and fenced code stay on main. A diversion requires both a minimum top score and a minimum lead over the next choice. These are heuristics. If the classifier fails or times out, Pi keeps the prompt on main. A failed side answer is never silently retried with tools. The timeout setting applies to Pi classifiers. Laya gets 20 seconds for startup and 5 seconds once warm.
+The first ordinary prompt starts the project. Recognized action requests, long prompts and fenced code stay on main. A diversion requires both a minimum top score and a minimum lead over the next choice. These are heuristics. If the classifier fails or times out, Pi keeps the prompt on main. A failed side answer never switches to main automatically. The timeout setting applies to Pi classifiers. Laya gets 20 seconds for startup and 5 seconds once warm.
 
-Side calls can see excerpts from up to three recent user messages, three assistant messages, two selected tool results and three consecutive side exchanges. Main or fresh turns end the side conversation. There is no automatic retrieval. After a side suggestion, say “Add random jitter to the upload retries” on main so the coding agent knows what to implement.
+### Side tools and context
 
-Automatic routing covers idle text input in the terminal and RPC. Print mode, images, extension-generated input, slash commands, and mid-run steering keep Pi's normal behavior. RPC clients receive side answers through UI notifications.
+With `sideTools: true`, automatic and explicit side turns run through Pi's current agent. They see the current project context, use the active tools and respect the same permission hooks. They share the working directory. File edits, shell commands and other effects can persist. Pi records these turns in its session and applies context edits to omit them from the next main request, including after a normal session resume.
+
+Set `"sideTools": false` in the config and run `/reload` for tool-free side answers using short recent project excerpts. This mode also applies if no tools are active. Fresh questions always run without tools or previous messages.
+
+Consecutive side questions can see excerpts from up to three previous side exchanges. A main or fresh message ends that thread. There is no automatic retrieval. To carry a decision over to main, state it directly, for example `/router main Add random jitter to upload retries`.
+
+Automatic routing covers idle text input in the terminal and RPC. Finish or cancel a side turn before starting another request. Tool-enabled turns use Pi's regular events. Tool-free answers arrive as UI notifications in RPC.
 
 ## Storage
 
-Pi's own session files can contain side questions and replies even when SQLite is off. Treat exports as private. With `saveHistory` enabled, `routes.sqlite` in the router directory stores an additional plaintext copy of visible user and assistant text and decisions. It skips tool messages, hidden reasoning, and image blocks. SQLite is disabled for `--no-session`. Turning the router off pauses SQLite logging for every route, including manual questions. Deleting Pi sessions does not delete the independent SQLite history.
+Pi's own session files can contain side questions, replies and tool results even when SQLite is off. Treat exports as private. With `saveHistory` enabled, `routes.sqlite` in the router directory stores an additional plaintext copy of visible user and assistant text and decisions. It skips tool messages, hidden reasoning, and image blocks. SQLite is disabled for `--no-session`. Turning the router off pauses SQLite logging for every route, including manual questions. Deleting Pi sessions does not delete the independent SQLite history.
 
 ## Development
 
