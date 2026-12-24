@@ -2,10 +2,10 @@
 
 Keep asking questions in the same Pi window while keeping your coding agent focused on the build. The extension chooses a route for each message. You can override it with `/router`.
 
-| Route | Example | What happens |
+| Route | Example while building a file uploader | What happens |
 | --- | --- | --- |
-| Main | “Can you add a test for the shortcut?” | Pi handles the prompt normally with your existing tools and project history. |
-| Side | “Why did we pick that shortcut?” | Your selected Pi model sees recent project excerpts and can answer follow-ups. It has no tools. |
+| Main | “Follow [TigerStyle](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) throughout this project. Give every loop an explicit upper bound.” | Pi can use tools and keeps this rule in context for later turns in the conversation. |
+| Side | “Why do we stop retrying after three attempts?” | Your selected Pi model sees recent project excerpts and can answer follow-ups. It has no tools. |
 | Fresh | “Why do cats knead blankets?” | Your selected Pi model gets just this question, with no project history or tools. |
 
 Side and fresh answers appear inline. Pi stores them as custom entries outside the main model's conversation. The classifier chooses the route. Your normal Pi model writes the answers.
