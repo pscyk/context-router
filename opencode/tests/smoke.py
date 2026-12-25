@@ -1,7 +1,7 @@
 """python3 opencode/tests/smoke.py /path/to/installed/plugin
 
-Run a real OpenCode v2 session with local Laya and a loopback chat provider.
-OPENCODE_CONTEXT_ROUTER_DIR or PI_CONTEXT_ROUTER_DIR can point to the model and .venv.
+Run a real OpenCode v2 session with a loopback chat provider.
+With --laya, OPENCODE_CONTEXT_ROUTER_DIR or PI_CONTEXT_ROUTER_DIR can point to the model and .venv.
 """
 
 import argparse
@@ -74,8 +74,9 @@ def sandbox(tmp, plugin, router):
 """
     binary = Path(shutil.which("opencode")).resolve(strict=True)
     python = router / ".venv/bin/python"
-    allowed = {binary, plugin, (router / ".venv").resolve(), (router / "model").resolve(),
-               python.resolve(strict=True).parents[1]}
+    allowed = {binary, plugin}
+    if python.is_file():
+        allowed.update({(router / ".venv").resolve(), (router / "model").resolve(), python.resolve().parents[1]})
     # uv may link through a minor-version alias before the versioned executable.
     if python.is_symlink() and python.readlink().is_absolute():
         allowed.add(python.readlink().parents[1])
@@ -88,7 +89,7 @@ def sandbox(tmp, plugin, router):
             "--format", "json", "--model", "localtest/test"]
 
 
-def check(tmp, plugin, server):
+def check(tmp, plugin, server, laya):
     configured = os.getenv("OPENCODE_CONTEXT_ROUTER_DIR") or os.getenv("PI_CONTEXT_ROUTER_DIR")
     default = Path(os.getenv("XDG_DATA_HOME") or "~/.local/share").expanduser() / "opencode/context-router"
     source = Path(configured).expanduser() if configured else default
@@ -97,7 +98,7 @@ def check(tmp, plugin, server):
     cwd, router = tmp / "project", tmp / "router"
     cwd.mkdir()
     router.mkdir()
-    for name in (".venv", "model"):
+    for name in (".venv", "model") if laya else ():
         target = (source / name).resolve(strict=True)
         (router / name).symlink_to(target, target_is_directory=True)
     (cwd / "keys.mjs").write_text('export const key = "Ctrl+Shift+Space";\n')
@@ -158,6 +159,7 @@ def check_requests(cwd, requests):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path, help="Installed OpenCode plugin directory")
+    parser.add_argument("--laya", action="store_true", help="Use an existing optional Laya installation")
     args = parser.parse_args()
     if not __debug__ or not shutil.which("opencode") or not shutil.which("sandbox-exec"):
         parser.error("Requires OpenCode, macOS sandbox-exec and Python with assertions enabled")
@@ -165,6 +167,6 @@ if __name__ == "__main__":
         mock.requests = []
         Thread(target=mock.serve_forever, daemon=True).start()
         try:
-            check(Path(root).resolve(), args.plugin.expanduser().resolve(strict=True), mock)
+            check(Path(root).resolve(), args.plugin.expanduser().resolve(strict=True), mock, args.laya)
         finally:
             mock.shutdown()

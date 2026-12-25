@@ -1,10 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
-import { Classifier } from "../classifier.ts";
+import { classifierName, hasLaya, portableClassifier, setupNotice } from "../portable.ts";
 import { defaults, readConfig } from "../config.ts";
 import type { RouteClassifier } from "../types.ts";
 
@@ -17,31 +16,35 @@ export function localRouter(worker: string) {
 	try {
 		if (!isAbsolute(home)) throw new Error();
 		config = readConfig(home);
-		if (config.classifier !== "laya") throw new Error();
+		if (typeof config.classifier === "string" && config.classifier.includes("/"))
+			error = "Pi provider/model requires Pi. Configure an HTTP classifier.";
 	} catch {
 		// Preserve request filtering for existing messages even with a bad config.
-		error = "Check local Laya config";
+		error = "Check context-router/config.json";
 		config.enabled = false;
 	}
-	const python = join(home, ".venv", "bin", "python");
-	const model = join(home, "model");
-	const ready = () => existsSync(python) && existsSync(join(model, "model.safetensors"));
+	const name = () => classifierName(config, home);
+	function issue() {
+		if (config.classifier === "laya" && !hasLaya(home)) return setupNotice(config) ?? "Run /router setup for Laya";
+		if (
+			typeof config.classifier === "object" &&
+			config.classifier.apiKeyEnv &&
+			!process.env[config.classifier.apiKeyEnv]?.trim()
+		)
+			return "HTTP classifier API key is missing";
+	}
 	let installing = false;
-	let current: Classifier | undefined;
+	let current: RouteClassifier | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let running = 0;
 	const classifier: RouteClassifier = {
 		async classify(input, signal) {
 			if (error) throw new Error(error);
-			if (installing || !ready()) throw new Error("Run /router setup to prepare Laya.");
+			if (installing) throw new Error("Laya setup in progress.");
 			clearTimeout(timer);
 			running++;
 			try {
-				current ??= new Classifier({
-					python,
-					worker,
-					model,
-				});
+				current ??= portableClassifier(config, home, worker);
 				return await current.classify(input, signal);
 			} finally {
 				// OpenCode keeps a server alive even after the terminal closes.
@@ -56,6 +59,8 @@ export function localRouter(worker: string) {
 	};
 	async function setup() {
 		if (error) throw new Error(error);
+		const notice = setupNotice(config);
+		if (notice) return notice;
 		if (installing || running) throw new Error("Router busy. Try /router setup again when idle.");
 		installing = true;
 		classifier.close();
@@ -63,12 +68,12 @@ export function localRouter(worker: string) {
 			await promisify(execFile)("/bin/sh", [fileURLToPath(new URL("./setup.sh", import.meta.url)), home], {
 				timeout: 600_000,
 			});
-			if (!ready()) throw new Error();
+			if (!hasLaya(home)) throw new Error();
 		} catch {
-			throw new Error("Laya setup failed. Check uv, network access and Apple Silicon support.");
+			throw new Error("Laya setup failed. Check uv, network access.");
 		} finally {
 			installing = false;
 		}
 	}
-	return { config, error, classifier, setup, ready };
+	return { config, error, classifier, setup, name, issue };
 }

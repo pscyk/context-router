@@ -53,7 +53,7 @@ test("close choices fall back to main with configurable thresholds", () => {
 });
 
 test("defaults stay local and unknown configuration is rejected", () => {
-	assert.equal(parseConfig({}).classifier, "laya");
+	assert.equal(parseConfig({}).classifier, "auto");
 	assert.equal(parseConfig({}).saveHistory, false);
 	for (const classifier of ["openai/gpt-6-luna", "typesafe/jev-latest", "openrouter/cloudflare/clef"]) {
 		assert.equal(parseConfig({ classifier }).classifier, classifier);

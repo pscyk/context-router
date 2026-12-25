@@ -126,7 +126,10 @@ export function antigravity(options: HostOptions): Host {
 				// Even a new ACP workspace inherits tools and global customizations.
 				if (route === "fresh") {
 					endSide();
-					if (!options.fresh) throw new Error("No isolated tool-free model available");
+					if (!options.fresh)
+						throw new Error(
+							"Antigravity fresh needs a tool-free model. No fresh helper is installed. Nothing was sent to the agent.",
+						);
 					return await options.fresh(text, signal);
 				}
 				const client = await connect(signal);

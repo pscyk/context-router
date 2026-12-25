@@ -15,10 +15,11 @@ test("private SQLite file preserves route, role and text across sessions", (t) =
 		store.save(id, null, { route: "side", reason: "manual" }, "user", "What's that?");
 		store.close();
 	}
-	assert.equal(statSync(path).mode & 0o077, 0);
+	if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o077, 0);
 	const db = new DatabaseSync(path, { readOnly: true });
-	t.after(() => db.close());
+
 	const rows = db.prepare("SELECT session_id,route,role,text FROM messages ORDER BY id").all();
+	db.close();
 	assert.deepEqual(
 		rows.map((x) => Object.values(x)),
 		["s1", "s2"].map((id) => [id, "side", "user", "What's that?"]),

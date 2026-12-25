@@ -32,7 +32,11 @@ for number, line in enumerate(sys.stdin, start=1):
         print(json.dumps({"route": message, "probabilities": p, "ms": number}))
 `,
 	);
-	const service = new Classifier({ python: "python3", worker, model: "model path" });
+	const service = new Classifier({
+		python: process.platform === "win32" ? "python" : "python3",
+		worker,
+		model: "model path",
+	});
 	t.after(() => {
 		service.close();
 		rmSync(dir, { recursive: true, force: true });

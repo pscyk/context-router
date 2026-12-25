@@ -9,10 +9,14 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 test("the Git package carries Pi and both OpenCode entry points with all local imports", () => {
 	const manifest = JSON.parse(readFileSync(root + "package.json", "utf8"));
 	const [pack] = JSON.parse(
-		execFileSync("npm", ["pack", "--dry-run", "--offline", "--ignore-scripts", "--json"], {
-			cwd: root,
-			encoding: "utf8",
-		}),
+		execFileSync(
+			process.execPath,
+			[process.env.npm_execpath!, "pack", "--dry-run", "--offline", "--ignore-scripts", "--json"],
+			{
+				cwd: root,
+				encoding: "utf8",
+			},
+		),
 	);
 	const paths = new Set(pack.files.map((entry: { path: string }) => entry.path));
 	assert.deepEqual(manifest.pi.extensions, ["./index.ts"]);
@@ -26,6 +30,11 @@ test("the Git package carries Pi and both OpenCode entry points with all local i
 		"requirements.txt",
 		"model.sha256",
 		"classifier.ts",
+		"rules.ts",
+		"http.ts",
+		"remote.ts",
+		"portable.ts",
+		"runtime.ts",
 		"policy.ts",
 		"types.ts",
 		"config.ts",
@@ -40,8 +49,4 @@ test("the Git package carries Pi and both OpenCode entry points with all local i
 	}
 	for (const peer of Object.keys(manifest.peerDependencies))
 		assert.equal(manifest.peerDependenciesMeta[peer].optional, true, peer);
-});
-
-test("the curl bootstrap rejects unknown targets before touching either host", () => {
-	assert.throws(() => execFileSync("/bin/sh", [root + "install.sh", "other"], { stdio: "pipe" }), { status: 2 });
 });

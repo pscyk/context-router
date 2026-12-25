@@ -7,7 +7,7 @@ function routeLabel(value: unknown): string | undefined {
 	const { v, enabled, route } = value as Record<string, unknown>;
 	if (v !== 1 || typeof enabled !== "boolean") return;
 	if (route !== "main" && route !== "side" && route !== "fresh") return;
-	if ("reason" in value && value.reason === "classifier unavailable") return "Router · Laya unavailable";
+	if ("reason" in value && value.reason === "classifier unavailable") return "Router · classifier unavailable";
 	return enabled ? `Router · ${route}` : "Router · off";
 }
 

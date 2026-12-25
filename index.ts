@@ -21,6 +21,7 @@ import {
 	type Decision,
 	type Exchange,
 } from "./policy.ts";
+import { classifierName, setupNotice } from "./portable.ts";
 import { createClassifier, setupScript } from "./runtime.ts";
 import { registerSideTurns } from "./side.ts";
 import { Store } from "./store.ts";
@@ -271,7 +272,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 				const detail = last ? `Last route: ${last.route} (${last.reason})` : "No routed turns yet.";
 				const timing = last?.prediction ? ` · ${Math.round(last.prediction.ms)} ms` : "";
 				ctx.ui.notify(
-					`Router ${config.enabled ? "on" : "off"} · ${config.classifier} · Side tools ${config.sideTools ? "on" : "off"} · SQLite ${store && config.enabled ? "on" : "off"}\n${detail}${timing}\n${help}`,
+					`Router ${config.enabled ? "on" : "off"} · ${classifierName(config, home)} · Side tools ${config.sideTools ? "on" : "off"} · SQLite ${store && config.enabled ? "on" : "off"}\n${detail}${timing}\n${help}`,
 					"info",
 				);
 				return;
@@ -288,8 +289,8 @@ export default function contextRouter(pi: ExtensionAPI) {
 				}
 				ctx.ui.notify(`Router ${command} for this session.`, "info");
 			} else if (command === "setup") {
-				if (config.classifier !== "laya")
-					return ctx.ui.notify("Pi classifiers use Pi credentials. No Laya setup needed.", "info");
+				const notice = setupNotice(config);
+				if (notice) return ctx.ui.notify(notice, "info");
 				classifier?.close();
 				classifier = undefined;
 				const controller = new AbortController();

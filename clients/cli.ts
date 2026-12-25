@@ -3,8 +3,11 @@ import { createInterface } from "node:readline/promises";
 import { stripVTControlCharacters, parseArgs, promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { isAbsolute, join } from "node:path";
-import { readFileSync } from "node:fs";
-import { Classifier } from "../classifier.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { readConfig } from "../config.ts";
+import { portableClassifier, classifierName, hasLaya } from "../portable.ts";
+import { hostCommand } from "./executable.ts";
 import { antigravity } from "./antigravity.ts";
 import { codex } from "./codex.ts";
 import { Conversation } from "./router.ts";
@@ -15,8 +18,12 @@ import { spawnRpc } from "./rpc.ts";
 
 const [bin, ...args] = process.argv.slice(2);
 const program = bin + "-router";
-const here = fileURLToPath(new URL(".", import.meta.url));
-const data = process.env.CONTEXT_ROUTER_DIR || here;
+const here = fileURLToPath(new URL("../", import.meta.url));
+const data =
+	process.env.CONTEXT_ROUTER_DIR ||
+	(process.platform === "win32" && process.env.LOCALAPPDATA
+		? join(process.env.LOCALAPPDATA, "context-router")
+		: join(homedir(), ".local", "share", "context-router"));
 const commandHelp = "/router status | on | off | main <text> | side <text> | fresh <text> · /quit";
 const clean = (s: string) => stripVTControlCharacters(s).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 const status = (s: string) => process.stderr.write(clean(s) + "\n");
@@ -27,7 +34,7 @@ one message from arguments or stdin. Host tools can affect workspace files.
 Noninteractive clients decline requests for additional permissions.
 
   --doctor       Check installation locally without sending a prompt
-  --classify     Preview a route on this device. No agent or tools are started.
+  --classify     Preview the route using the configured classifier. No agent is started.
   --resume ID    Resume this host's main session
   --model MODEL  Choose the agent model
   --route NAME   Override a single message's route
@@ -58,12 +65,18 @@ async function main() {
 	const override = values.route;
 	if (override !== undefined && override !== "main" && override !== "side" && override !== "fresh")
 		throw new Error("Choose main, side, or fresh.");
-	if (values.doctor && values.classify) throw new Error("Choose one local check.");
-	const model = new Classifier({
-		python: join(data, ".venv/bin/python"),
-		worker: join(here, "worker.py"),
-		model: join(data, "model"),
-	});
+	if (values.doctor && values.classify) throw new Error("Choose either --doctor or --classify.");
+	let config;
+	try {
+		config = readConfig(data);
+	} catch {
+		throw new Error("Cannot read routing settings. Check config.json in the router data directory.");
+	}
+	const name = classifierName(config, data);
+	if (name === "laya" && !hasLaya(data)) {
+		throw new Error("Laya is unavailable in the client data directory. Use auto or rules, or set up Laya first.");
+	}
+	const model = portableClassifier(config, data, join(here, "worker.py"));
 	const interactive = !!process.stdin.isTTY && !positionals.length && !values.classify && !values.doctor;
 	const terminal = interactive
 		? createInterface({ input: process.stdin, output: process.stderr, historySize: 0 })
@@ -73,7 +86,10 @@ async function main() {
 	const lifetime = new AbortController();
 	let ended = false;
 	let tail = Promise.resolve();
-	const local = (text: string, signal: AbortSignal) => localFresh(here, text, signal);
+	const local =
+		process.platform === "darwin" && existsSync(join(here, "fresh"))
+			? (text: string, signal: AbortSignal) => localFresh(here, text, signal)
+			: undefined;
 	async function confirm(details: string) {
 		if (!terminal || !active || ended) return false;
 		const signal = active.signal;
@@ -94,7 +110,10 @@ async function main() {
 			cwd: process.cwd(),
 			resume: values.resume,
 			model: values.model,
-			spawn: spawnRpc,
+			spawn(host, args) {
+				const cmd = hostCommand(host, args);
+				return spawnRpc(cmd.bin, cmd.args);
+			},
 			confirm,
 			status,
 			fresh: local,
@@ -113,6 +132,7 @@ async function main() {
 			},
 		},
 		values.classify ? "preview" : values.resume ? "resume" : "new",
+		config,
 	);
 	function end() {
 		ended = true;
@@ -147,7 +167,7 @@ async function main() {
 				message,
 				scope,
 				(choice) => {
-					const dest = bin === "agy" && choice.route === "fresh" ? "Apple on device" : bin;
+					const dest = bin === "agy" && choice.route === "fresh" ? (local ? "Apple on device" : "unavailable") : bin;
 					status("[" + choice.route + " · " + dest + "]");
 				},
 				forced,
@@ -164,17 +184,16 @@ async function main() {
 	}
 	try {
 		if (values.doctor) {
-			const version = await promisify(execFile)(bin, ["--version"], { timeout: 12000 });
-			const sample = await conversation.classify("Implement a test for this shortcut.", AbortSignal.timeout(24000));
-			if (sample.route !== "side") throw new Error("Laya did not pass the one-off task check.");
-			const localOK = await localFresh(here, "", AbortSignal.timeout(8000), true).then(
-				() => true,
-				() => false,
-			);
-			status(
-				`${version.stdout.trim()} · English Laya MLX ready · Apple local model ${localOK ? "ready" : "unavailable"}`,
-			);
-			if (bin === "agy" && !localOK) process.exitCode = 1;
+			const cmd = hostCommand(bin, ["--version"]);
+			const version = await promisify(execFile)(cmd.bin, cmd.args, { timeout: 12000 });
+			const localOK =
+				local &&
+				(await localFresh(here, "", AbortSignal.timeout(8000), true).then(
+					() => true,
+					() => false,
+				));
+			const fresh = bin === "codex" ? "requires Codex isolation" : localOK ? "Apple on device" : "unavailable";
+			status(`${version.stdout.trim()} · classifier ${name} · fresh ${fresh}`);
 			return;
 		}
 		if (!terminal) {
@@ -184,7 +203,7 @@ async function main() {
 			return;
 		}
 		if (override) throw new Error("Use --route with a single message or use /router inside the conversation.");
-		status(program + " · automatic routing · side tasks share files");
+		status(program + " · " + name + " · side tasks share files");
 		status(commandHelp);
 		while (!ended) {
 			const line = (await terminal.question("\n› ", { signal: lifetime.signal }).catch(() => "")).trim();
@@ -202,7 +221,7 @@ async function main() {
 						continue;
 					}
 					status(
-						`Router ${conversation.enabled ? "on" : "off"} · Laya MLX · Last route ${conversation.last?.route ?? "none"}`,
+						`Router ${conversation.enabled ? "on" : "off"} · ${name} · Last route ${conversation.last?.route ?? "none"}`,
 					);
 					session();
 				} else await send(line);

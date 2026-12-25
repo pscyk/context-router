@@ -2,6 +2,7 @@ import type { Route, RouteClassifier } from "../types.ts";
 import { beforeModel, decide, requestsAction, type Decision } from "../policy.ts";
 import { redactCredentials } from "../text.ts";
 import type { Host } from "./host.ts";
+import { defaults, type Config } from "../config.ts";
 
 export class Conversation {
 	private seedMain: boolean;
@@ -12,7 +13,15 @@ export class Conversation {
 	last?: Decision;
 	private classifier: RouteClassifier;
 	private host: Host;
-	constructor(classifier: RouteClassifier, host: Host, mode: "new" | "resume" | "preview" = "new") {
+	private config: Config;
+	constructor(
+		classifier: RouteClassifier,
+		host: Host,
+		mode: "new" | "resume" | "preview" = "new",
+		config: Config = defaults,
+	) {
+		this.config = config;
+		this.enabled = config.enabled;
 		// The first message in this process is not necessarily the start of a project.
 		this.seedMain = mode === "new";
 		this.classifier = classifier;
@@ -28,11 +37,11 @@ export class Conversation {
 		try {
 			const prediction = await this.classifier.classify({ message: text, project, previous, task }, signal);
 			if (task && prediction.route === "fresh") return { route: "main", reason: "task needs tools" };
-			return decide(prediction, 0.45, 0.1);
+			return decide(prediction, this.config.minScore, this.config.minMargin);
 		} catch {
 			signal.throwIfAborted();
 			// Never silently send an unrelated question to a tool-enabled agent.
-			throw new Error("Local Laya is unavailable. Run --doctor or choose /router main, side or fresh.");
+			throw new Error("Classifier unavailable. Check the routing configuration or choose /router main, side or fresh.");
 		}
 	}
 	async send(text: string, signal: AbortSignal, show: (decision: Decision) => void, forced?: Route) {
@@ -42,6 +51,9 @@ export class Conversation {
 			: this.enabled
 				? await this.classify(text, signal)
 				: { route: "main", reason: "disabled" };
+		if (choice.route === "side" && !this.config.sideTools) {
+			throw new Error("These clients require tools for side sessions. Choose another route or enable sideTools.");
+		}
 		this.last = choice;
 		show(choice);
 		signal.throwIfAborted();

@@ -22,3 +22,11 @@ export function isPrediction(value: unknown): value is Prediction {
 		probabilities[route] === Math.max(...scores)
 	);
 }
+
+export type HttpConfig = {
+	type: "http";
+	url: string;
+	apiKeyEnv?: string;
+	model?: string;
+	format?: "router" | "openai" | "jev";
+};

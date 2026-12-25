@@ -12,7 +12,9 @@ export default Plugin.define({
 	async setup(ctx) {
 		// The source tree shares Pi's worker. The built directory ships its own copy.
 		const path = import.meta.url.endsWith("/index.ts") ? "../worker.py" : "./worker.py";
-		const { config, classifier, error, setup, ready } = localRouter(fileURLToPath(new URL(path, import.meta.url)));
+		const { config, classifier, error, setup, name, issue } = localRouter(
+			fileURLToPath(new URL(path, import.meta.url)),
+		);
 		const read = async (sessionID: string) => history(await ctx.session.context({ sessionID }));
 		const enabled = (metadata?: Record<string, unknown>) => {
 			const override = metadata?.contextRouterEnabled;
@@ -94,7 +96,7 @@ export default Plugin.define({
 						return;
 					}
 					if (!["on", "off", "status", "setup"].includes(action) || text) throw new Error(help);
-					if (action === "setup") await setup();
+					const notice = action === "setup" ? await setup() : undefined;
 					const info = await ctx.session.get({ sessionID });
 					const state = await ctx.session.context({ sessionID });
 					const previous = state.findLast((m) => m.type === "user");
@@ -103,9 +105,9 @@ export default Plugin.define({
 					const auto = toggle ? !error && action === "on" : enabled(info.metadata);
 					const status =
 						error ??
-						(!ready()
-							? "Run /router setup"
-							: `Laya ${auto ? "on" : "off"} · tools ${config.sideTools ? "on" : "off"}${route ? " · last " + route : ""}`);
+						notice ??
+						issue() ??
+						`${name()} ${auto ? "on" : "off"} · tools ${config.sideTools ? "on" : "off"}${route ? " · last " + route : ""}`;
 					await ctx.session.update({
 						sessionID,
 						metadata: {
