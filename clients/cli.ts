@@ -101,15 +101,19 @@ async function main() {
 		};
 		return bin === "codex" ? codex(options) : antigravity(options);
 	}
-	const conversation = new Conversation(model, {
-		send(route, text, signal) {
-			host ??= connect();
-			return host.send(route, text, signal);
+	const conversation = new Conversation(
+		model,
+		{
+			send(route, text, signal) {
+				host ??= connect();
+				return host.send(route, text, signal);
+			},
+			async close() {
+				await host?.close();
+			},
 		},
-		async close() {
-			await host?.close();
-		},
-	});
+		values.classify ? "preview" : values.resume ? "resume" : "new",
+	);
 	function end() {
 		ended = true;
 		lifetime.abort();

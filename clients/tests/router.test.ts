@@ -4,7 +4,7 @@ import { Conversation } from "../router.ts";
 import type { ClassifierInput, Route } from "../../types.ts";
 
 const signal = new AbortController().signal;
-function session() {
+function session(mode: "new" | "resume" | "preview" = "new") {
 	const inputs: ClassifierInput[] = [];
 	const turns: { route: Route; text: string }[] = [];
 	const router = new Conversation(
@@ -27,6 +27,7 @@ function session() {
 			},
 			async close() {},
 		},
+		mode,
 	);
 	const send = (s: string, forced?: Route) => router.send(s, signal, () => {}, forced);
 	return { router, send, inputs, turns };
@@ -80,4 +81,30 @@ test("classification failure never silently resends to main", async () => {
 		c.send("implement a test", signal, () => {}),
 		/Local Laya/,
 	);
+});
+
+test("resumed questions use Laya even before any main text is available locally", async () => {
+	const { send, turns, inputs } = session("resume");
+	await send("Why is the ocean blue?");
+	await send("Why this key?");
+	assert.deepEqual(
+		turns.map((t) => t.route),
+		["fresh", "side"],
+	);
+	assert.equal(inputs[0].project, "");
+});
+test("a preview classifies ordinary questions locally while retaining the safety guards", async () => {
+	const { router, turns, inputs } = session("preview");
+	assert.equal((await router.classify("Why is the ocean blue?", signal)).route, "fresh");
+	assert.equal((await router.classify("What did we choose?", signal)).route, "side");
+	assert.equal((await router.classify("Always keep this policy.", signal)).route, "main");
+	assert.equal((await router.classify("token: secret", signal)).route, "main");
+	assert.equal(inputs.length, 2);
+	assert.equal(turns.length, 0);
+});
+test("a question after a first-turn action keeps that side conversation", async () => {
+	const { send, inputs } = session();
+	await send("implement a test for this shortcut");
+	await send("Why this key?");
+	assert.equal(inputs[1].previous, "side response");
 });

@@ -4,6 +4,7 @@ import { redactCredentials } from "../text.ts";
 import type { Host } from "./host.ts";
 
 export class Conversation {
+	private seedMain: boolean;
 	private first = "";
 	private latest = "";
 	private sideReply = "";
@@ -11,7 +12,9 @@ export class Conversation {
 	last?: Decision;
 	private classifier: RouteClassifier;
 	private host: Host;
-	constructor(classifier: RouteClassifier, host: Host) {
+	constructor(classifier: RouteClassifier, host: Host, mode: "new" | "resume" | "preview" = "new") {
+		// The first message in this process is not necessarily the start of a project.
+		this.seedMain = mode === "new";
 		this.classifier = classifier;
 		this.host = host;
 	}
@@ -19,7 +22,7 @@ export class Conversation {
 	async classify(text: string, signal: AbortSignal): Promise<Decision> {
 		const task = requestsAction(text);
 		const project = task ? "" : [...new Set([this.first, this.latest])].join(" ").trim();
-		const direct = beforeModel(text, project, task);
+		const direct = beforeModel(text, project, task, this.seedMain);
 		if (direct) return direct;
 		const previous = task ? "-" : this.sideReply || "-";
 		try {
@@ -44,6 +47,7 @@ export class Conversation {
 		signal.throwIfAborted();
 		this.sideReply = "";
 		const answer = await this.host.send(choice.route, text, signal);
+		this.seedMain = false;
 		if (choice.route === "main") {
 			this.latest = redactCredentials(text).replace(/\s+/g, " ").trim().slice(0, 270);
 			this.first ||= this.latest;
