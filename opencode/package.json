@@ -1,0 +1,27 @@
+{
+	"name": "opencode-context-router",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Keep one-off coding tasks and unrelated questions out of OpenCode's main project context.",
+	"type": "module",
+	"exports": {
+		".": "./index.ts",
+		"./tui": "./tui.tsx"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "node --test tests/*.test.ts",
+		"build": "bun run build.ts",
+		"smoke": "python3 tests/smoke.py ./dist"
+	},
+	"dependencies": {
+		"@opencode/plugin": "2.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "^24.0.0",
+		"@opentui/core": "0.9.18",
+		"@opentui/solid": "0.9.18",
+		"solid-js": "^1.9.0",
+		"typescript": "~5.9.3"
+	}
+}

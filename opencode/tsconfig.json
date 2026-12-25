@@ -1,0 +1,9 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"jsx": "preserve",
+		"jsxImportSource": "@opentui/solid",
+		"target": "ES2023"
+	},
+	"include": ["*.ts", "*.tsx", "tests/*.ts"]
+}
