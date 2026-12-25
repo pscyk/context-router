@@ -3,7 +3,7 @@
   "name": "context-router",
   "version": "0.1.0",
   "description": "Preview where a message would go and start a Codex terminal session with automatic context routing.",
-  "repository": "https://github.com/pscyk/pi-context-router",
+  "repository": "https://github.com/pscyk/context-router",
   "extensions": {
     "com.openai": {
       "interface": {
