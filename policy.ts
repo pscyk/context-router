@@ -38,8 +38,13 @@ function projectDirective(message: string, task: boolean) {
 	return ongoing.test(request) && (task || !message.endsWith("?") || /^always\b/i.test(request));
 }
 
-export function beforeModel(message: string, project: string, task = requestsAction(message)): Decision | undefined {
-	if (!project && !task) return { route: "main", reason: "first project message" };
+export function beforeModel(
+	message: string,
+	project: string,
+	task = requestsAction(message),
+	seedMain = true,
+): Decision | undefined {
+	if (seedMain && !project && !task) return { route: "main", reason: "first project message" };
 	if (message.length > 1200 || message.includes("```")) return { route: "main", reason: "long or code input" };
 	if (containsCredential(message)) return { route: "main", reason: "possible credential" };
 	if (projectDirective(message, task)) return { route: "main", reason: "project directive" };
