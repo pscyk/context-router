@@ -55,6 +55,41 @@ test("Pi resolves the configured classifier and receives only the three routing 
 	}
 });
 
+test("task routing sends only the request and expands the two scores for the shared policy", async () => {
+	for (const [message, choice, scores] of [
+		["Measure startup time", "side", { main: 0.05, side: 0.95 }],
+		["Change the import format and test it", "main", { main: 0.93, side: 0.07 }],
+	] as const) {
+		const mock = mockRegistry(() => ({
+			stopReason: "stop",
+			answers: { route: { ...route, choice, probabilities: scores } },
+		}));
+		const classifier = new RemoteClassifier(config, mock.registry);
+		const result = await classifier.classify({ ...input, project: "x".repeat(17_000), message, task: true });
+		const [, context] = mock.requests[0];
+		assert.deepEqual(context.state, { message });
+		assert.deepEqual(Object.keys(context.questions.route.criteria), ["main", "side"]);
+		assert.equal(result.route, choice);
+		assert.deepEqual(result.probabilities, { ...scores, fresh: 0 });
+		assert.deepEqual(Object.keys(scores), ["main", "side"]);
+		classifier.close();
+	}
+});
+
+test("a task cannot select fresh or accept invalid binary scores", async () => {
+	for (const answer of [
+		route,
+		{ ...route, choice: "fresh", probabilities: { main: 0, side: 1 } },
+		{ ...route, probabilities: { main: 0.1, fresh: 0.9 } },
+		{ ...route, probabilities: { main: 0.1, side: 0.7 } },
+		{ ...route, probabilities: { main: 0.9, side: 0.1 } },
+		{ ...route, probabilities: { main: -0.1, side: 1.1 } },
+	]) {
+		const mock = mockRegistry(() => ({ stopReason: "stop", answers: { route: answer } }));
+		await assert.rejects(new RemoteClassifier(config, mock.registry).classify({ ...input, task: true }), /invalid/);
+	}
+});
+
 test("empty or oversized input and unknown classifiers make no request", async () => {
 	const { registry, requests } = mockRegistry();
 	const classifier = new RemoteClassifier(config, registry);

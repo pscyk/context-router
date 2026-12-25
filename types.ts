@@ -1,6 +1,6 @@
 export const routes = ["main", "side", "fresh"] as const;
 export type Route = (typeof routes)[number];
-export type ClassifierInput = { project: string; previous: string; message: string };
+export type ClassifierInput = { project: string; previous: string; message: string; task?: boolean };
 export type Prediction = { route: Route; probabilities: Record<Route, number>; ms: number };
 export type RemoteConfig = { provider: string; model: string; timeoutMs: number };
 

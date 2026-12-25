@@ -85,7 +85,7 @@ def mock_provider(answers):
 
 
 @contextmanager
-def launch(tmp, endpoint, side_tools=False, resume=None):
+def launch(tmp, endpoint, side_tools=False, resume=None, tools="read,write"):
     agent = tmp / "agent"
     agent.mkdir(exist_ok=True)
     provider = {
@@ -107,7 +107,7 @@ def launch(tmp, endpoint, side_tools=False, resume=None):
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     command = [
-        "pi", "--mode", "rpc", "--model", "localtest/test", "--offline", "--tools", "read,write",
+        "pi", "--mode", "rpc", "--model", "localtest/test", "--offline", "--tools", tools,
         "--no-skills", "--no-themes", "--no-prompt-templates",
         "--no-context-files", "--no-mcp", "--no-approve",
     ]
@@ -252,22 +252,21 @@ def check(call, requests):
     return expected
 
 
-def write_request(call_id, path, content):
-    args = json.dumps({"path": path, "content": content})
-    return {"index": 0, "id": call_id, "type": "function", "function": {"name": "write", "arguments": args}}
+def tool_request(call_id, name, **args):
+    return {"index": 0, "id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
 
 
 WRITE = "Write a test fixture for the retry policy."
-RESUMED = "Add a test for failed uploads after resume."
+RESUMED = "Always cap retries at two attempts throughout this project."
 NATIVE = [
     ANSWERS[0],
-    write_request("call_side_denied", "blocked.txt", "blocked-payload"),
+    tool_request("call_side_denied", "write", path="blocked.txt", content="blocked-payload"),
     "Side fixture was blocked.",
-    write_request("call_side_write", "side.txt", "side-only-payload"),
+    tool_request("call_side_write", "write", path="side.txt", content="side-only-payload"),
     "Side fixture saved.",
     ANSWERS[2],
     ANSWERS[3],
-    "Added a test after resume.",
+    "The retry cap applies across the project.",
 ]
 
 
@@ -325,6 +324,56 @@ def check_main(call, requests, prompt):
     assert NATIVE[before] in json.dumps(transcript["messages"])
 
 
+def check_history(router, expected):
+    uri = (router / "routes.sqlite").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        rows = db.execute("SELECT route, role, text FROM messages ORDER BY id").fetchall()
+    assert rows == expected, ("expected one row per visible message", rows)
+
+
+def check_auto_task(tmp):
+    router = tmp / "router"
+    (router / "config.json").write_text(json.dumps({"saveHistory": True, "sideTools": True}))
+    project = "We are adding keyboard shortcuts to a terminal app. We plan to use Ctrl+Shift+Space for switching sessions."
+    task = "Implement a test for this shortcut and run it."
+    rule = "Follow TigerStyle throughout this project. Give every loop an explicit upper bound."
+    (tmp / "shortcut.mjs").write_text('export const switchSession = "Ctrl+Shift+Space";')
+    test = """import { test } from "node:test";
+import assert from "node:assert/strict";
+import { switchSession } from "./shortcut.mjs";
+test("session shortcut binding", () => assert.equal(switchSession, "Ctrl+Shift+Space"));
+"""
+    answers = [
+        "The shortcut is defined in shortcut.mjs.",
+        tool_request("call_test_write", "write", path="shortcut.test.mjs", content=test),
+        tool_request("call_test_run", "bash", command="node --test shortcut.test.mjs"),
+        "The shortcut test passed.",
+        "I'll apply that rule to every loop.",
+    ]
+    with mock_provider(answers) as (endpoint, requests), launch(tmp, endpoint, tools="read,write,bash") as call:
+        call(type="prompt", message=project)
+        call(type="prompt", message=task, expected_reply=answers[3])
+        assert len(requests) == 4 and task in json.dumps(requests[1]) and project in json.dumps(requests[1])
+        result = requests[3]["messages"][-1]
+        assert result["role"] == "tool" and "pass 1" in str(result["content"]), result
+        call(type="prompt", message=rule, expected_reply=answers[4])
+        assert (tmp / "shortcut.test.mjs").read_text() == test
+        transcript, _ = call(type="get_messages")
+        for messages in (requests[-1]["messages"], transcript["messages"]):
+            body = json.dumps(messages)
+            assert project in body and rule in body
+            for text in (task, answers[3], "shortcut.test.mjs", "session shortcut binding", "call_test_", "pass 1"):
+                assert text not in body, ("task leaked into main", text)
+        assert answers[4] in json.dumps(transcript["messages"])
+    # The write and bash calls and their raw results must not create history rows.
+    check_history(router, [
+        ("main", "user", project), ("main", "assistant", answers[0]),
+        ("side", "user", task), ("side", "assistant", answers[3]),
+        ("main", "user", rule), ("main", "assistant", answers[4]),
+    ])
+    print("PASS: automatic side task wrote and ran a Node test, kept the project rule on main, 6 SQLite rows")
+
+
 def run(side_tools):
     source = Path(os.environ.get("PI_CONTEXT_ROUTER_DIR", "~/.pi/agent/context-router")).expanduser().resolve()
     with tempfile.TemporaryDirectory(prefix="pi-context-router-test-") as folder:
@@ -343,15 +392,13 @@ def run(side_tools):
                 with launch(tmp, endpoint, side_tools=True, resume=session) as call:
                     check_main(call, requests, RESUMED)
                 assert len(requests) == len(NATIVE)
+                assert not (router / "routes.sqlite").exists(), "history should be off by default"
                 print("PASS: permission hook, side follow-up, write, retry blocked, fresh, isolation before and after resume")
-                return
+                return check_auto_task(tmp)
             with launch(tmp, endpoint) as call:
                 expected = check(call, requests)
-        uri = (router / "routes.sqlite").as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as db:
-            rows = db.execute("SELECT route, role, text FROM messages ORDER BY id").fetchall()
-            assert rows == expected, ("expected one row per visible message", rows)
-    print(f"PASS: package discovery, routing, context isolation, overrides, retry, {len(rows)} SQLite rows")
+        check_history(router, expected)
+    print(f"PASS: package discovery, routing, context isolation, overrides, retry, {len(expected)} SQLite rows")
 
 
 if __name__ == "__main__":

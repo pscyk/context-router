@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { answer, buildAnswerContext } from "../answer.ts";
@@ -45,7 +46,8 @@ test("fresh makes one independent request without reading any project or side hi
 	assert.deepEqual(context, {
 		messages: [{ role: "user", content: question.message, timestamp: context.messages[0]?.timestamp }],
 	});
-	assert.equal(options?.signal, question.signal);
+	assert.equal(options?.signal?.aborted, false);
+	assert.equal(options?.timeoutMs, 90_000);
 	assert.equal(options?.sessionId, undefined);
 	assert.equal(options?.apiKey, undefined);
 	assert.equal(options?.cacheRetention, "none");
@@ -126,6 +128,44 @@ test("cancellation before or during a request discards the reply", async () => {
 	await assert.rejects(answer(ctx, input), { name: "AbortError" });
 	await assert.rejects(answer(ctx, input), { name: "AbortError" });
 	assert.equal(requests.length, 1);
+});
+
+test(
+	"caller cancellation releases a stalled provider and detaches the abort listeners",
+	{ timeout: 2000 },
+	async () => {
+		const caller = new AbortController();
+		const { ctx, requests } = fakePi([], () => new Promise(() => {}));
+		const pending = answer(ctx, { ...question, signal: caller.signal });
+		caller.abort();
+		await assert.rejects(pending, { name: "AbortError" });
+		const providerSignal = requests[0][2]!.signal!;
+		assert.ok(providerSignal.aborted);
+		assert.equal(getEventListeners(caller.signal, "abort").length, 0);
+		assert.equal(getEventListeners(providerSignal, "abort").length, 0);
+	},
+);
+
+test("the 90 second deadline bounds a tool-free call even when the provider ignores cancellation", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	let stalled = true;
+	const { ctx, requests } = fakePi([], () => (stalled ? new Promise(() => {}) : reply));
+	const caller = new AbortController();
+	const input = { ...question, route: "fresh" as const, signal: caller.signal };
+	const pending = assert.rejects(answer(ctx, input), /timed out/);
+	t.mock.timers.tick(89_999);
+	assert.equal(requests[0][2]?.signal?.aborted, false);
+	t.mock.timers.tick(1);
+	await pending;
+	assert.equal(requests[0][2]?.signal?.aborted, true);
+	assert.equal(caller.signal.aborted, false);
+	assert.equal(getEventListeners(caller.signal, "abort").length, 0);
+	stalled = false;
+	assert.equal(await answer(ctx, input), "Visible answer.");
+	caller.abort();
+	t.mock.timers.tick(90_000);
+	assert.equal(requests[1][2]?.signal?.aborted, false);
+	assert.equal(getEventListeners(requests[1][2]!.signal!, "abort").length, 0);
 });
 
 test("partial answers are labeled, failed calls never expose raw provider errors", async () => {

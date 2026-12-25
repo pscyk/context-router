@@ -13,6 +13,10 @@ function fixture(t: TestContext, relative = false) {
 	type Handler = (data: unknown, ctx: ExtensionContext) => unknown;
 	const hooks = new Map<string, Handler>();
 	const notices: string[] = [];
+	let finishSetup!: () => void;
+	const setup = new Promise((resolve) => {
+		finishSetup = () => resolve({ code: 0 });
+	});
 	const sent: string[] = [];
 	const entries: unknown[] = [];
 	let key: ((data: string) => unknown) | undefined;
@@ -52,6 +56,7 @@ function fixture(t: TestContext, relative = false) {
 			on: (event: string, fn: Handler) => hooks.set(event, fn),
 			registerCommand: (_name: string, opts: { handler: Handler }) => hooks.set("command", opts.handler),
 			registerEntryRenderer() {},
+			exec: () => setup,
 			appendEntry: (_name: string, data: unknown) => entries.push(data),
 			sendUserMessage: (text: string) => sent.push(text),
 		} as unknown as ExtensionAPI);
@@ -65,7 +70,7 @@ function fixture(t: TestContext, relative = false) {
 		fire("session_shutdown", {});
 		rmSync(home, { recursive: true, force: true });
 	});
-	return { fire, notices, sent, entries, home, key: (s: string) => key?.(s), resolve: () => complete() };
+	return { fire, finishSetup, notices, sent, entries, home, key: (s: string) => key?.(s), resolve: () => complete() };
 }
 
 test("manual question holds the input lock while automatic routing and history are off", async (t) => {
@@ -108,4 +113,16 @@ test("relative data paths disable the extension before it can create a database"
 	await ui.fire("command", "on");
 	await ui.fire("command", "status");
 	assert.match(ui.notices.at(-1)!, /Router off.*SQLite off/);
+});
+
+test("setup holds the input lock and releases it after the installer finishes", async (t) => {
+	const ui = fixture(t);
+	const setup = ui.fire("command", "setup");
+	assert.deepEqual(await ui.fire("input", { text: "Check these logs." }), { action: "handled" });
+	assert.match(ui.notices.at(-1)!, /setup in progress/);
+	await ui.fire("command", "setup");
+	assert.match(ui.notices.at(-1)!, /already running/);
+	ui.finishSetup();
+	await setup;
+	assert.deepEqual(await ui.fire("input", { text: "New project" }), { action: "continue" });
 });

@@ -20,6 +20,37 @@ QUESTION = {"route": {
 }}
 
 
+# A lasting instruction and a one-off check can both be imperatives. Ask
+# about purpose and scope together, using the current action as the state.
+TASK_QUESTIONS = {
+    "purpose": {
+        "type": "choice",
+        "instructions": "What does the developer want to do?",
+        "criteria": {
+            "main": "change the software or define a rule",
+            "side": "write a test, run a check, or inspect something",
+        },
+    },
+    "scope": {
+        "type": "choice",
+        "instructions": "How should this task be handled?",
+        "criteria": {
+            "main": "make a lasting change or apply an ongoing rule",
+            "side": "run a check, write a test, or investigate",
+        },
+    },
+}
+
+
+def task_choice(answers):
+    # Equal weight for both views. A task must never go to a tool-free fresh chat.
+    scores = {
+        key: sum(answers[q]["probabilities"][key] for q in TASK_QUESTIONS) / len(TASK_QUESTIONS)
+        for key in ("main", "side")
+    }
+    return {"choice": max(scores, key=scores.get), "probabilities": {**scores, "fresh": 0.0}}
+
+
 def load_model():
     path = Path(sys.argv[1]).expanduser().resolve(strict=True)
     if json.loads((path / "mlx_config.json").read_text()).get("repository") != "aac6fef/laya-mlx":
@@ -40,11 +71,12 @@ def classify(model, data):
              f"Last side reply: {previous or '-'}\n"
              f"Latest message: {message}")
     start = perf_counter()
-    result = model.predict(state, QUESTION)
+    task = data.get("task", False)
+    result = model.predict(message, TASK_QUESTIONS) if task else model.predict(state, QUESTION)
     # Never classify a clipped request. The omitted text can change the user's intent.
     if result["usage"]["truncated"]:
         return {"error": "truncated"}
-    answer = result["answers"]["route"]
+    answer = task_choice(result["answers"]) if task else result["answers"]["route"]
     return {
         "route": answer["choice"],
         "probabilities": answer["probabilities"],

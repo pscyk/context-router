@@ -11,54 +11,38 @@ export type Exchange = {
 };
 export const ENTRY = "pi-context-router.exchange.v1";
 
-// Keep direct action requests on main unless the user explicitly selects side.
+// The verb selects a classifier question, never the destination. Both
+// "implement a feature" and "implement a test" need access to project tools.
 const preamble =
-	/^(?:(?:hey|ok(?:ay)?|yes|yeah|please|actually|also|now|and|then|so|sure|go ahead and|(?:can|could|would|will) (?:you|we))[,!.?\s]+)*/i;
-const actionVerbs = new Set([
-	"add",
-	"implement",
-	"edit",
-	"change",
-	"modify",
-	"make",
-	"update",
-	"fix",
-	"patch",
-	"write",
-	"create",
-	"delete",
-	"remove",
-	"install",
-	"uninstall",
-	"run",
-	"build",
-	"replace",
-	"rename",
-	"switch",
-	"revert",
-	"refactor",
-	"deploy",
-	"push",
-	"commit",
-	"merge",
-	"test",
-	"continue",
-	"stop",
-	"never",
-]);
-function requestsAction(message: string) {
+	/^(?:(?:hey|ok(?:ay)?|yes|yeah|please|just|quickly|actually|also|now|and|then|so|sure|go ahead and|let['’]?s|i (?:need|want) you to|(?:can|could|would|will) (?:you|we|u))[,!.?\s]+)*/i;
+const taskVerbs = new Set(
+	`add implement edit change modify make update fix patch write create delete remove install uninstall
+    run build replace rename switch revert refactor deploy push commit merge test cover exercise check verify
+    measure benchmark profile inspect look investigate debug trace review validate reproduce compare find
+    search show list print execute generate try diagnose audit examine follow`.split(/\s+/),
+);
+
+export function requestsAction(message: string) {
 	const request = message.replace(preamble, "").toLowerCase();
-	return (
-		actionVerbs.has(request.split(/\b/, 1)[0]) ||
-		/^(?:do (?:it|that|not)|go ahead|keep going|don['’]?t)\b/.test(request)
-	);
+	return taskVerbs.has(request.split(/\b/, 1)[0]);
 }
 
-export function beforeModel(message: string, project: string): Decision | undefined {
-	if (!project) return { route: "main", reason: "first project message" };
+// A standing rule, approval or prohibition belongs to the project even if
+// it mentions tests. Do not hand a terse approval to a new side thread.
+function projectDirective(message: string, task: boolean) {
+	const request = message.replace(preamble, "");
+	if (/^(?:do|implement|apply|change|fix) (?:it|this|that)[.!? ]*$/i.test(request)) return true;
+	if (/^(?:do not|go ahead|keep going|continue|stop|never|don['’]?t)\b/i.test(request)) return true;
+	const ongoing =
+		/\b(?:always|from now on|going forward|whenever|for (?:each|every)|throughout (?:this|the) (?:project|repo)|project[- ]wide)\b/i;
+	return ongoing.test(request) && (task || !message.endsWith("?") || /^always\b/i.test(request));
+}
+
+export function beforeModel(message: string, project: string, task = requestsAction(message)): Decision | undefined {
+	if (!project && !task) return { route: "main", reason: "first project message" };
 	if (message.length > 1200 || message.includes("```")) return { route: "main", reason: "long or code input" };
 	if (containsCredential(message)) return { route: "main", reason: "possible credential" };
-	if (requestsAction(message)) return { route: "main", reason: "action or constraint" };
+	if (projectDirective(message, task)) return { route: "main", reason: "project directive" };
 }
 
 export function decide(prediction: Prediction, minScore: number, minMargin: number): Decision {
