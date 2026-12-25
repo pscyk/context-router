@@ -151,3 +151,15 @@ test("classifier failure falls back to the main task", async () => {
 	assert.equal(result.route, "main");
 	assert.equal(result.reason, "classifier unavailable");
 });
+
+test("a new untagged user message does not inherit a completed side or fresh request", () => {
+	for (const previous of [side, fresh]) {
+		const h = state(main, previous, answer("b", "omitted"));
+		for (const kind of ["context", "compaction", "generate"] as const) {
+			const raw = [wire("m"), wire(previous.id), wire("b", "assistant"), wire(undefined, "user", "New instruction")];
+			const filtered = filterRequest(raw, h, kind, true);
+			assert.deepEqual(filtered.messages, [raw[0], raw[3]]);
+			assert.equal(filtered.noTools, false);
+		}
+	}
+});

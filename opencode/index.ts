@@ -10,7 +10,9 @@ const help = "/router status | on | off | main <text> | side <text> | fresh <tex
 export default Plugin.define({
 	id: "opencode-context-router",
 	async setup(ctx) {
-		const { config, classifier, error } = localRouter(fileURLToPath(new URL("./worker.py", import.meta.url)));
+		// The source tree shares Pi's worker. The built directory ships its own copy.
+		const path = import.meta.url.endsWith("/index.ts") ? "../worker.py" : "./worker.py";
+		const { config, classifier, error } = localRouter(fileURLToPath(new URL(path, import.meta.url)));
 		const read = async (sessionID: string) => history(await ctx.session.context({ sessionID }));
 		const enabled = (metadata?: Record<string, unknown>) => {
 			const override = metadata?.contextRouterEnabled;

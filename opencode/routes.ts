@@ -87,6 +87,10 @@ function group(input: readonly SessionRequestMessage[], state: History) {
 		const tag = message.role === "user" ? routeOf(message.metadata) : undefined;
 		if (saved) turn = saved;
 		else if (tag) turn = { route: tag, id: message.id ?? "", question: "" };
+		// A transient generation prompt or previously untagged user message
+		// is independent of the last side question. Known synthetic messages
+		// inherit their stored owner through byID above.
+		else if (message.role === "user") turn = undefined;
 		if (message.role === "assistant" && turn) {
 			for (const p of message.content) if (p.type === "tool-call") calls.set(p.id, turn);
 		}
@@ -132,16 +136,8 @@ export function filterRequest(
 	const side = current?.route === "side";
 	const prior = side ? priorAnswers(state, current) : [];
 	const messages: SessionRequestMessage[] = [];
-	for (let i = 0; i < tagged.length; i++) {
-		const { message, turn } = tagged[i];
-		// A generate call appends a transient prompt with no stored message ID.
-		const transient =
-			kind === "generate" &&
-			i === tagged.length - 1 &&
-			message.role === "user" &&
-			!message.id &&
-			!routeOf(message.metadata);
-		if (!transient && turn && turn.route !== "main" && turn !== current) continue;
+	for (const { message, turn } of tagged) {
+		if (turn && turn.route !== "main" && turn !== current) continue;
 		if (prior.length && message.role === "user" && message.id === current?.id) {
 			messages.push({
 				role: "user",

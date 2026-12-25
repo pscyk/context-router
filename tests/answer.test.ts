@@ -208,3 +208,18 @@ test("redaction covers prior side turns and project excerpts before clipping", (
 	assert.doesNotMatch(body, /private|example/);
 	assert.equal(body.match(/sensitive excerpt omitted/g)?.length, 3);
 });
+
+test("a provider rejecting after cancellation does not cause an unhandled rejection", async () => {
+	const caller = new AbortController();
+	let rejectLate!: (error: Error) => void;
+	const provider = new Promise<never>((_, reject) => {
+		rejectLate = reject;
+	});
+	const { ctx } = fakePi([], () => provider);
+	const pending = answer(ctx, { ...question, signal: caller.signal });
+	caller.abort();
+	await assert.rejects(pending, { name: "AbortError" });
+	rejectLate(new Error("late network failure"));
+	// The Node test runner fails on any unhandled rejection, including late ones.
+	await new Promise((resolve) => setImmediate(resolve));
+});

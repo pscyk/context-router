@@ -2,6 +2,9 @@
 set -eu
 umask 077
 cd "$(dirname "$0")"
+# Source checkout and built plugin both use this installer.
+if [ ! -f worker.py ] && [ -f ../worker.py ] && [ -f ../setup-model.py ]; then cd ..; fi
+[ -f worker.py ] && [ -f requirements.txt ] && [ -f setup-model.py ] || { echo "Missing router assets." >&2; exit 1; }
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "English Laya MLX requires an Apple Silicon Mac." >&2; exit 1; }
 command -v uv >/dev/null || { echo "Install uv first." >&2; exit 1; }
 data=${OPENCODE_CONTEXT_ROUTER_DIR:-"${XDG_DATA_HOME:-$HOME/.local/share}/opencode/context-router"}

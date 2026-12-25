@@ -18,7 +18,7 @@ Copy the whole package directory, including `package.json`, into `~/.config/open
 
 The terminal footer shows the latest route. `/router status` shows session settings. `/router off` and `/router on` toggle automatic routing for this session without calling a model. You can override a single message with `/router main <text>`, `/router side <text>` or `/router fresh <text>`. Send attachments, agent mentions and skills normally on main.
 
-This uses the host's [prompt and request hooks](https://opencode.ai/docs/build/plugins/server/#model-requests). Prompt metadata persists across restarts. The plugin filters model requests, including tool continuations, transient generation and summaries. The visible transcript and files remain in OpenCode. Keep the plugin loaded to continue filtering. This is a context management feature, not a security or privacy boundary. Session identifiers, billing, files and permissions still belong to the original session. Side tasks can run commands. Existing permission checks still apply.
+This uses the host's [prompt and request hooks](https://opencode.ai/docs/build/plugins/server/#model-requests). Prompt metadata persists across restarts. The plugin filters model requests, including tool continuations, transient generation and summaries. The visible transcript and files remain in OpenCode. Keep the plugin loaded to continue filtering. This feature manages context. It provides no security or privacy boundary. Session identifiers, billing, files and permissions still belong to the original session. Side tasks can run commands. Existing permission checks still apply.
 
 A first ordinary prompt establishes the project. Brief action requests get a separate scope decision. Ambiguous scores and classifier failures fall back to main. If the footer shows Laya unavailable, check the model setup. A rule mixed with a one-off task can be misclassified. Explicitly state decisions you want copied to main. There is no automatic side-history retrieval.
 
@@ -39,4 +39,4 @@ Set `sideTools` to false for tool-free side questions. Automatic actions then st
 
 ## Development in the source tree
 
-From the repository root run `npm ci`. Then, inside `opencode/`, run `npm ci`, `npm run check`, `npm test` and `npm run build`. The build bundles the shared classifier and policy into `dist/` and leaves the official OpenCode SDK to the host. After local setup, `npm run smoke` exercises real OpenCode processes against a disposable loopback provider and temporary home directories.
+From the repository root run `npm ci`. Then, inside `opencode/`, run `npm ci`, `npm run check`, `npm test` and `npm run build`. The build bundles the shared classifier and policy into `dist/` and leaves the official OpenCode SDK to the host. Run `sh dist/setup.sh` for the built package or `sh setup.sh` in the source directory. Then `npm run smoke` exercises real OpenCode processes against a disposable loopback provider and temporary home directories.
