@@ -1,6 +1,6 @@
 # Context Router
 
-**Stop lobotomizing your models with bloated context.**
+**Stop lobotomizing your agents with bloated context.**
 
 Keep project decisions in your coding agent’s conversation. Send one-off tasks and unrelated questions to separate contexts automatically.
 
