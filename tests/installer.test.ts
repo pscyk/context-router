@@ -43,7 +43,9 @@ if [ "$FAIL" = "${name}" ]; then exit 17; fi
 		const options = { cwd: project, timeout: 10000, encoding: "utf8" as const };
 		if (windows) {
 			const root = process.env.SystemRoot!;
-			return spawnSync(
+			// PowerShell can wait on an open, redirected stdin before executing a script block.
+			// Retain the system environment for module discovery, with only fixtures on PATH.
+			const result = spawnSync(
 				join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
 				[
 					"-NoProfile",
@@ -54,15 +56,17 @@ if [ "$FAIL" = "${name}" ]; then exit 17; fi
 				],
 				{
 					...options,
+					stdio: ["ignore", "pipe", "pipe"],
 					env: {
+						...process.env,
 						...env,
+						Path: home,
 						SCRIPT: fileURLToPath(new URL("../install.ps1", import.meta.url)),
-						SystemRoot: root,
-						ComSpec: process.env.ComSpec,
-						PATHEXT: process.env.PATHEXT,
 					},
 				},
 			);
+			if (result.error) throw result.error;
+			return result;
 		}
 		const source = readFileSync(new URL("../install.sh", import.meta.url), "utf8");
 		return spawnSync("/bin/sh", ["-s", "--", ...args], {

@@ -17,11 +17,11 @@ try {
     if ($Target -ne 'pi') { $opencode = (Get-Command opencode -CommandType Application | Select-Object -First 1).Source }
 
     if ($Target -ne 'opencode') {
-        $null | & $pi install 'git:github.com/pscyk/context-router'
+        & $pi install 'git:github.com/pscyk/context-router'
         if ($LASTEXITCODE -ne 0) { throw "Pi installation failed (exit $LASTEXITCODE)." }
     }
     if ($Target -ne 'pi') {
-        $null | & $opencode plugin add 'github:pscyk/context-router#main'
+        & $opencode plugin add 'github:pscyk/context-router#main'
         if ($LASTEXITCODE -ne 0) { throw "OpenCode installation failed (exit $LASTEXITCODE)." }
     }
     Write-Output 'Context Router installed. Open your agent and run /router status.'
