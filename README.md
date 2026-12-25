@@ -10,7 +10,11 @@ Keep asking questions in the same Pi window while keeping your coding agent focu
 
 For a one-off task, just type “Implement a test for this shortcut and run it.” With side tools enabled, the classifier can send that request to a side chat automatically. “Always add a test for every new shortcut” stays on main as a standing rule. **The file stays on disk.** The question, answer, tool calls and tool output stay out of later main requests. The classifier chooses a route for ordinary messages. Your selected Pi model handles the work.
 
-## Install
+## OpenCode
+
+The [OpenCode V2 plugin](opencode/README.md) uses the same local Laya classifier and routing policy. It includes a terminal route indicator and its own installation instructions.
+
+## Install in Pi
 
 Tested with Pi 1.3.0 and Node.js 26 on Apple Silicon. Use Node.js 22.19+ with built-in SQLite and a Pi version with custom entry renderers and classifier support. GitHub access to this repository is required.
 
