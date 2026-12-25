@@ -8,11 +8,27 @@ A native OpenCode V2 server plugin with a terminal footer. It uses English Laya 
 | Implement a test for this shortcut and run it. | Side | Project context, recent consecutive side replies and normal tools. Files stay on disk. The exchange drops out of future main requests. |
 | Why do cats knead blankets? | Fresh | Only the text of this question, without project instructions or tools. |
 
-## Install the built package
+## Install
 
-Use OpenCode V2, an Apple Silicon Mac and uv. Tested on OpenCode 2.6.7. From the extracted package directory run `sh setup.sh` once. It prepares a local Python environment and verifies the pinned model. It can reuse Pi's English Laya weights. Otherwise it downloads the checkpoint from Hugging Face.
+Use OpenCode V2, an Apple Silicon Mac and [uv](https://docs.astral.sh/uv/). Tested on OpenCode 2.6.7. Install the repository root so OpenCode can load the server, terminal footer and shared classifier together.
 
-Copy the whole package directory, including `package.json`, into `~/.config/opencode/plugins/opencode-context-router/`. Use the corresponding config directory if XDG paths are customized. OpenCode discovers this [local plugin](https://opencode.ai/docs/build/plugins/) automatically. Check `opencode plugin list`. Use `opencode reload` if the running service has not picked up the change.
+```sh
+opencode plugin add 'github:pscyk/context-router#main'
+opencode plugin list
+```
+
+Open OpenCode, run `/router setup` once and check `/router status`. Setup prepares Python 3.12 and verifies the pinned English Laya checkpoint. It can reuse Pi's weights. Otherwise it downloads about 843 MB. The [curl installer](../README.md#quick-install) performs both steps.
+
+The [OpenCode plugin manager](https://opencode.ai/docs/plugins/#manage) follows the main branch. To update or remove this installation, use the same source.
+
+```sh
+opencode plugin update 'github:pscyk/context-router#main'
+opencode plugin remove 'github:pscyk/context-router#main'
+```
+
+### Local package
+
+If you already installed a local copy under `~/.config/opencode/plugins/opencode-context-router/`, keep just one installation active. To install a built package manually, run `sh setup.sh` from the extracted directory and copy the whole directory there. OpenCode discovers [local plugins](https://opencode.ai/docs/build/plugins/) automatically. Use `opencode reload` if needed.
 
 ## Use
 

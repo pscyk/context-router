@@ -1,3 +1,7 @@
+import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { Classifier } from "../classifier.ts";
@@ -19,19 +23,24 @@ export function localRouter(worker: string) {
 		error = "Check local Laya config";
 		config.enabled = false;
 	}
+	const python = join(home, ".venv", "bin", "python");
+	const model = join(home, "model");
+	const ready = () => existsSync(python) && existsSync(join(model, "model.safetensors"));
+	let installing = false;
 	let current: Classifier | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let running = 0;
 	const classifier: RouteClassifier = {
 		async classify(input, signal) {
 			if (error) throw new Error(error);
+			if (installing || !ready()) throw new Error("Run /router setup to prepare Laya.");
 			clearTimeout(timer);
 			running++;
 			try {
 				current ??= new Classifier({
-					python: join(home, ".venv", "bin", "python"),
+					python,
 					worker,
-					model: join(home, "model"),
+					model,
 				});
 				return await current.classify(input, signal);
 			} finally {
@@ -45,5 +54,21 @@ export function localRouter(worker: string) {
 			current = undefined;
 		},
 	};
-	return { config, error, classifier };
+	async function setup() {
+		if (error) throw new Error(error);
+		if (installing || running) throw new Error("Router busy. Try /router setup again when idle.");
+		installing = true;
+		classifier.close();
+		try {
+			await promisify(execFile)("/bin/sh", [fileURLToPath(new URL("./setup.sh", import.meta.url)), home], {
+				timeout: 600_000,
+			});
+			if (!ready()) throw new Error();
+		} catch {
+			throw new Error("Laya setup failed. Check uv, network access and Apple Silicon support.");
+		} finally {
+			installing = false;
+		}
+	}
+	return { config, error, classifier, setup, ready };
 }

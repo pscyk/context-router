@@ -5,14 +5,14 @@ import type { Decision } from "../policy.ts";
 import { classify, filterRequest, history, routeOf } from "./routes.ts";
 import { localRouter } from "./local.ts";
 
-const help = "/router status | on | off | main <text> | side <text> | fresh <text>";
+const help = "/router setup | status | on | off | main <text> | side <text> | fresh <text>";
 
 export default Plugin.define({
 	id: "opencode-context-router",
 	async setup(ctx) {
 		// The source tree shares Pi's worker. The built directory ships its own copy.
 		const path = import.meta.url.endsWith("/index.ts") ? "../worker.py" : "./worker.py";
-		const { config, classifier, error } = localRouter(fileURLToPath(new URL(path, import.meta.url)));
+		const { config, classifier, error, setup, ready } = localRouter(fileURLToPath(new URL(path, import.meta.url)));
 		const read = async (sessionID: string) => history(await ctx.session.context({ sessionID }));
 		const enabled = (metadata?: Record<string, unknown>) => {
 			const override = metadata?.contextRouterEnabled;
@@ -93,20 +93,24 @@ export default Plugin.define({
 						});
 						return;
 					}
-					if (!["on", "off", "status"].includes(action) || text) throw new Error(help);
+					if (!["on", "off", "status", "setup"].includes(action) || text) throw new Error(help);
+					if (action === "setup") await setup();
 					const info = await ctx.session.get({ sessionID });
 					const state = await ctx.session.context({ sessionID });
 					const previous = state.findLast((m) => m.type === "user");
 					const route = routeOf(previous?.metadata);
-					const auto = action === "status" ? enabled(info.metadata) : !error && action === "on";
+					const toggle = action === "on" || action === "off";
+					const auto = toggle ? !error && action === "on" : enabled(info.metadata);
 					const status =
 						error ??
-						`Laya ${auto ? "on" : "off"} · tools ${config.sideTools ? "on" : "off"}${route ? " · last " + route : ""}`;
+						(!ready()
+							? "Run /router setup"
+							: `Laya ${auto ? "on" : "off"} · tools ${config.sideTools ? "on" : "off"}${route ? " · last " + route : ""}`);
 					await ctx.session.update({
 						sessionID,
 						metadata: {
 							...info.metadata,
-							...(action === "status" ? {} : { contextRouterEnabled: auto }),
+							...(toggle ? { contextRouterEnabled: auto } : {}),
 							contextRouterStatus: { messageID: previous?.id ?? "", text: status },
 						},
 					});
