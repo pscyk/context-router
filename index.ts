@@ -15,6 +15,7 @@ import {
 	ENTRY,
 	isExchange,
 	projectText,
+	requestsAction,
 	recent,
 	previousReply,
 	type Decision,
@@ -131,15 +132,23 @@ export default function contextRouter(pi: ExtensionAPI) {
 	});
 
 	async function classify(ctx: ExtensionContext, message: string, signal: AbortSignal): Promise<Decision> {
-		const project = projectText(ctx);
-		const direct = beforeModel(message, project);
+		const task = requestsAction(message);
+		const project = task ? "" : projectText(ctx);
+		const direct = beforeModel(message, project, task);
 		if (direct) return direct;
+		if (task && (!config.sideTools || !pi.getActiveTools().length)) {
+			return { route: "main", reason: "side tools unavailable" };
+		}
 		try {
 			classifier ??= createClassifier(config, home, ctx);
-			const previous = previousReply(ctx);
-			const prediction = await classifier.classify({ project, previous, message }, signal);
+			const input = task
+				? { task: true, project: "", previous: "-", message }
+				: { project, previous: previousReply(ctx), message };
+			const prediction = await classifier.classify(input, signal);
 			warned = false;
-			return decide(prediction, config.minScore, config.minMargin);
+			const decision = decide(prediction, config.minScore, config.minMargin);
+			if (task && decision.route === "fresh") return { route: "main", reason: "task needs tools", prediction };
+			return decision;
 		} catch (e) {
 			if (!warned && !signal.aborted) {
 				ctx.ui.notify(

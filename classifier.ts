@@ -24,7 +24,7 @@ export class Classifier implements RouteClassifier {
 		this.options = options;
 	}
 
-	async classify({ project, previous, message }: ClassifierInput, signal?: AbortSignal): Promise<Prediction> {
+	async classify({ project, previous, message, task }: ClassifierInput, signal?: AbortSignal): Promise<Prediction> {
 		signal?.throwIfAborted();
 		if (this.closed) throw new Error("Laya classifier is closed");
 		if (!message.trim() || [project, previous, message].reduce((n, s) => n + Buffer.byteLength(s), 0) > 16_384) {
@@ -32,7 +32,7 @@ export class Classifier implements RouteClassifier {
 		}
 		const worker = this.worker ?? this.start();
 		if (worker.queue.length >= 16) throw new Error("Laya worker is busy");
-		const line = JSON.stringify({ project, previous: previous || "-", message });
+		const line = JSON.stringify({ project, previous: previous || "-", message, task });
 		// One synchronous Python loop replies in order. A broken pipe or timeout
 		// invalidates the whole queue so a stale result can never answer a new turn.
 		return new Promise<Prediction>((resolve, reject) => {

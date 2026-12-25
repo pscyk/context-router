@@ -8,7 +8,7 @@ Keep asking questions in the same Pi window while keeping your coding agent focu
 | Side | “Why do we stop retrying after three attempts?” | Pi can inspect the project with its usual tools. The exchange stays out of later main turns. |
 | Fresh | “Why do cats knead blankets?” | Your selected Pi model gets just this question, with no project history or tools. |
 
-For a one-off task, try `/router side Add a regression test for the keyboard shortcut and run it.` Pi can write the test and run it with the tools you already have enabled. **The file stays on disk.** The question, answer, tool calls and tool output stay out of later main requests. The classifier chooses a route for ordinary messages. Your selected Pi model handles the work.
+For a one-off task, just type “Implement a test for this shortcut and run it.” With side tools enabled, the classifier can send that request to a side chat automatically. “Always add a test for every new shortcut” stays on main as a standing rule. **The file stays on disk.** The question, answer, tool calls and tool output stay out of later main requests. The classifier chooses a route for ordinary messages. Your selected Pi model handles the work.
 
 ## Install
 
@@ -44,20 +44,24 @@ Create `~/.pi/agent/context-router/config.json` and run `/reload`. All fields ar
 | `laya` | Runs locally, offline after setup |
 | `typesafe/jev-latest` | TypeSafe Jev via `TYPESAFE_API_KEY` |
 | `openai/gpt-6-luna` | OpenAI Decisions via `OPENAI_API_KEY`. ChatGPT sign-in alone does not work. |
-| `provider/model` | Any [Pi classifier](https://docs.earendil.com/pi/latest/models#use-classifier-models) that supports a three-way choice with probabilities |
+| `provider/model` | Any [Pi classifier](https://docs.earendil.com/pi/latest/models#use-classifier-models) that supports two- and three-way choices with probabilities |
 
 Keep keys out of the JSON file. The first slash separates provider from model. A custom Pi agent directory moves the config with it. Set `PI_CONTEXT_ROUTER_DIR` to an absolute path to override the whole router directory.
 
-Remote classifiers receive the message, short excerpts of the first and latest visible project prompts, and up to 320 characters of the latest consecutive side reply. The router skips classification for recognizable credentials and filters likely secrets from earlier excerpts before clipping. Filtering is best effort. A remote classifier can still see sensitive text even when it chooses fresh. Use `/router fresh` to bypass classification entirely. A local classifier only makes the routing decision local. Generation still uses the selected Pi provider.
+For recognized action requests, remote classifiers receive only the message. For conversation routing, they also receive short excerpts of the first and latest visible project prompts and up to 320 characters of the latest consecutive side reply. The router skips classification for recognizable credentials and filters likely secrets from earlier excerpts before clipping. Filtering is best effort. A remote classifier can still see sensitive text even when it chooses fresh. Use `/router fresh` to bypass classification entirely. A local classifier only makes the routing decision local. Generation still uses the selected Pi provider.
 
 ## Use
 
 - `/router status` shows the classifier, the last decision and whether SQLite is active.
-- `/router main <message>`, `/router side <question>` and `/router fresh <question>` force one route.
+- `/router main <message>`, `/router side <message>` and `/router fresh <question>` force one route.
 - `/router retry` resends a tool-free question to main once. A side turn with tools cannot be retried this way, to avoid repeating file changes.
 - `/router off` and `/router on` control automatic routing for this session. Press Escape in the terminal to cancel a side answer.
 
-The first ordinary prompt starts the project. Recognized action requests, long prompts and fenced code stay on main. A diversion requires both a minimum top score and a minimum lead over the next choice. These are heuristics. If the classifier fails or times out, Pi keeps the prompt on main. A failed side answer never switches to main automatically. The timeout setting applies to Pi classifiers. Laya gets 20 seconds for startup and 5 seconds once warm.
+### How routing works
+
+For a direct request such as “Implement…”, the verb selects a question about the scope of the work. Laya scores the current request for both purpose and scope in one pass and averages the scores. A one-off check or test can go to side. Product changes and ongoing instructions belong on main. Actions never route to fresh. When side tools are disabled or no tools are active, actions stay on main.
+
+Ordinary chat uses the three-way classifier once a project has started. Explicit standing instructions, approvals, long prompts and fenced code stay on main. A side or fresh route requires both a minimum score and a minimum lead over the next choice. The router can misclassify a request, especially one that combines a feature change with a test. If the classifier fails or times out, Pi keeps the prompt on main. A failed side answer never switches to main automatically. The timeout setting applies to Pi classifiers. Laya gets 20 seconds for startup and 5 seconds once warm.
 
 ### Side tools and context
 

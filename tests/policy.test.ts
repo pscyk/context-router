@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConfig } from "../config.ts";
-import { beforeModel, decide, ENTRY, previousReply, projectText, recent } from "../policy.ts";
+import { beforeModel, decide, ENTRY, previousReply, projectText, recent, requestsAction } from "../policy.ts";
 
 const project = "We are adding shortcuts to a terminal.";
-test("project setup, code, requests for changes and constraints stay actionable", () => {
+test("project setup, approvals and standing rules stay on main", () => {
 	for (const message of [
-		"can you add a test for the shortcut?",
+		"Always write a test for every shortcut.",
+		"Can you add a regression test for every shortcut going forward?",
+		"From now on, require a test for every new keybinding.",
 		"ok implement that",
-		"Actually, don't do that",
 		"Could you please fix it?",
-		"keep going",
 		"Change that",
+		"Actually, don't do that",
+		"keep going",
 		"large".repeat(300),
 		"Look at ```code```",
 	]) {
@@ -21,6 +23,22 @@ test("project setup, code, requests for changes and constraints stay actionable"
 	for (const question of ["What's a keyboard interrupt?", "Why did you use this?", "How do I write a test?"]) {
 		assert.equal(beforeModel(question, project), undefined);
 	}
+});
+
+test("action verbs ask the classifier about scope instead of forcing a destination", () => {
+	for (const message of [
+		"implement a test for this shortcut",
+		"Implement the keyboard shortcut manager.",
+		"Can you add a test for the shortcut?",
+		"Write a regression test for failed uploads.",
+		"Run the integration suite.",
+		"Follow tiger style code",
+	]) {
+		assert.equal(requestsAction(message), true, message);
+		assert.equal(beforeModel(message, project), undefined, message);
+	}
+	assert.equal(beforeModel("implement a test for this shortcut", ""), undefined);
+	assert.equal(requestsAction("Why does this test fail?"), false);
 });
 
 test("close choices fall back to main with configurable thresholds", () => {
