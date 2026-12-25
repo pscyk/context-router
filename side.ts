@@ -11,6 +11,8 @@ interface Run {
 	parent: string | null;
 	prior: Messages;
 	turns: Messages;
+	completed: boolean;
+	clearStatus(): void;
 }
 
 // Let the current agent execute the tools. This preserves its active tool set,
@@ -20,6 +22,7 @@ export function registerSideTurns(pi: ExtensionAPI) {
 	let run: Run | undefined;
 
 	function reset() {
+		run?.clearStatus();
 		pending = run = undefined;
 	}
 
@@ -45,25 +48,35 @@ export function registerSideTurns(pi: ExtensionAPI) {
 					},
 				]
 			: [];
-		run = { ...job, parent: ctx.sessionManager.getLeafId(), prior, turns: [] };
+		run = {
+			...job,
+			parent: ctx.sessionManager.getLeafId(),
+			prior,
+			turns: [],
+			completed: false,
+			clearStatus: () => ctx.ui.setStatus("context-router", undefined),
+		};
 		ctx.ui.setStatus("context-router", "Side · Pi tools");
 		ctx.ui.notify("Side · Uses Pi tools. File changes persist.", "info");
 	});
 
 	pi.on("context", ({ messages }) => {
 		const visible = messages.filter((m) => m.role !== "custom" || m.customType !== RETRY);
-		if (!run) return visible.length === messages.length ? undefined : { messages: visible };
-		messages = visible;
+		const filtered = visible.length === messages.length ? undefined : { messages: visible };
+		if (!run) return filtered;
 		// The first request already contains the user's question. Subsequent
 		// requests need the side transcript removed by the previous boundary.
-		if (run.turns.length) return { messages: [...messages, ...run.prior, ...run.turns] };
-		if (!run.prior.length) return;
-		const i = messages.findLastIndex((m) => m.role === "user");
-		if (i >= 0) return { messages: [...messages.slice(0, i), ...run.prior, ...messages.slice(i)] };
+		if (run.turns.length) return { messages: [...visible, ...run.prior, ...run.turns] };
+		if (!run.prior.length) return filtered;
+		const i = visible.findLastIndex((m) => m.role === "user");
+		if (i < 0) return filtered;
+		return { messages: [...visible.slice(0, i), ...run.prior, ...visible.slice(i)] };
 	});
 
 	pi.on("turn_end", (event, ctx) => {
 		if (!run) return;
+		// Only the most recent round tells us if the run actually finished.
+		run.completed = event.outcome === "completed";
 		const ids = new Set([event.messageEntryId, ...event.toolResultEntryIds]);
 		if (!run.turns.length) {
 			const branch = ctx.sessionManager.getBranch();
@@ -104,14 +117,13 @@ export function registerSideTurns(pi: ExtensionAPI) {
 		if (entries.length !== event.entries.length) return { entries };
 	});
 
-	pi.on("agent_settled", (event, ctx) => {
+	pi.on("agent_settled", (event) => {
 		if (!run) return;
-		const { turns, question, parent } = run;
+		const { turns, question, parent, completed } = run;
 		reset();
-		ctx.ui.setStatus("context-router", undefined);
+		if (event.aborted || !completed) return;
 		const last = turns.findLast((m) => m.role === "assistant");
-		if (event.aborted || last?.role !== "assistant" || last.stopReason === "error" || last.stopReason === "aborted")
-			return;
+		if (last?.role !== "assistant" || (last.stopReason !== "stop" && last.stopReason !== "length")) return;
 		const answer = last.content
 			.filter((p) => p.type === "text")
 			.map((p) => p.text)

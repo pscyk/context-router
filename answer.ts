@@ -13,6 +13,7 @@ type AnswerInput = {
 type MainMessages = ReturnType<ExtensionContext["sessionManager"]["buildSessionProjection"]>["messages"];
 
 const REQUEST_FAILED = "Model request failed. Check Pi's selected provider and connection.";
+const TIMEOUT_MS = 90_000;
 
 function visibleText(content: string | readonly { type: string; text?: string }[]): string {
 	const text =
@@ -80,30 +81,48 @@ export function buildAnswerContext(
 }
 
 export async function answer(ctx: ExtensionContext, input: AnswerInput): Promise<string> {
-	const { signal } = input;
-	signal.throwIfAborted();
+	const { signal: caller } = input;
+	caller.throwIfAborted();
 	const model = ctx.model;
 	if (!model) throw new Error("Select a Pi model before asking a question.");
 	const context = buildAnswerContext(ctx, input);
+	const controller = new AbortController();
+	const { signal } = controller;
+	const abort = () => controller.abort();
+	const timer = setTimeout(abort, TIMEOUT_MS);
+	caller.addEventListener("abort", abort, { once: true });
+	let cancel: (() => void) | undefined;
 	let result: AssistantMessage;
 	try {
 		// Pi resolves the selected provider's auth, headers and local configuration.
 		// No session ID, tools, inherited prompt or agent loop is passed through.
-		result = await ctx.modelRegistry
+		const completion = ctx.modelRegistry
 			.streamSimple(model, context, {
 				signal,
 				cacheRetention: "none",
 				maxTokens: Math.min(2048, model.maxTokens > 0 ? model.maxTokens : 2048),
-				timeoutMs: 90_000,
+				timeoutMs: TIMEOUT_MS,
 				maxRetries: 0,
 			})
 			.result();
-	} catch {
+		// A provider may ignore both signal and timeoutMs. Release the router anyway.
+		const cancelled = new Promise<never>((_, reject) => {
+			cancel = () => reject(signal.reason);
+			if (signal.aborted) cancel();
+			else signal.addEventListener("abort", cancel, { once: true });
+		});
+		result = await Promise.race([completion, cancelled]);
 		signal.throwIfAborted();
+	} catch {
+		caller.throwIfAborted();
+		if (signal.aborted) throw new Error("Model request timed out.");
 		// Provider exceptions and error messages can include credentials or raw requests.
 		throw new Error(REQUEST_FAILED);
+	} finally {
+		clearTimeout(timer);
+		caller.removeEventListener("abort", abort);
+		if (cancel) signal.removeEventListener("abort", cancel);
 	}
-	signal.throwIfAborted();
 	if (result.stopReason === "aborted") throw new DOMException("Question cancelled.", "AbortError");
 	if (result.stopReason === "error") throw new Error(REQUEST_FAILED);
 	if (result.stopReason !== "stop" && result.stopReason !== "length") {

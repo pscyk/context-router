@@ -37,12 +37,14 @@ export default function contextRouter(pi: ExtensionAPI) {
 	let last: Decision | undefined;
 	let retry: string | undefined;
 	let active: AbortController | undefined;
-	let settingUp = false;
+	let setup: AbortController | undefined;
 	let warned = false;
 	let invalid = false;
 	const side = registerSideTurns(pi);
 
 	function close() {
+		setup?.abort();
+		setup = undefined;
 		side.reset();
 		active?.abort();
 		active = undefined;
@@ -241,8 +243,13 @@ export default function contextRouter(pi: ExtensionAPI) {
 
 		// Pi remains idle during our separate call. Check our own lock first,
 		// including when automatic routing is off but a manual question is pending.
-		if (active || side.decision) {
-			ctx.ui.notify("Router busy. Wait or cancel with Esc, then resend your message.", "warning");
+		if (setup || active || side.decision) {
+			ctx.ui.notify(
+				setup
+					? "Laya setup in progress. Resend when ready."
+					: "Router busy. Wait or cancel with Esc, then resend your message.",
+				"warning",
+			);
 			if (ctx.mode === "tui" && event.text) ctx.ui.setEditorText(event.text);
 			return { action: "handled" };
 		}
@@ -269,6 +276,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 				);
 				return;
 			}
+			if (setup) return ctx.ui.notify("Laya setup is already running.", "warning");
 			if (active || !ctx.isIdle()) return ctx.ui.notify("Wait for the current answer to finish.", "warning");
 			if (invalid) return ctx.ui.notify("Fix the router path or config, then /reload.", "warning");
 			if (command === "on" || command === "off") {
@@ -282,11 +290,14 @@ export default function contextRouter(pi: ExtensionAPI) {
 			} else if (command === "setup") {
 				if (config.classifier !== "laya")
 					return ctx.ui.notify("Pi classifiers use Pi credentials. No Laya setup needed.", "info");
-				if (settingUp) return ctx.ui.notify("Setup is already running.", "info");
-				settingUp = true;
+				classifier?.close();
+				classifier = undefined;
+				const controller = new AbortController();
+				setup = controller;
 				try {
 					ctx.ui.notify("Preparing English Laya MLX with uv…", "info");
-					const result = await pi.exec("/bin/sh", [setupScript, home], { timeout: 600_000 });
+					const result = await pi.exec("/bin/sh", [setupScript, home], { timeout: 600_000, signal: controller.signal });
+					if (controller.signal.aborted) return;
 					warned = false;
 					ctx.ui.notify(
 						result.code === 0
@@ -295,7 +306,7 @@ export default function contextRouter(pi: ExtensionAPI) {
 						result.code === 0 ? "info" : "error",
 					);
 				} finally {
-					settingUp = false;
+					if (setup === controller) setup = undefined;
 				}
 			} else if (command === "main" || command === "retry") {
 				const prompt = command === "main" ? text : retry;
