@@ -79,11 +79,11 @@ test("classification failure never silently resends to main", async () => {
 	);
 	await assert.rejects(
 		c.send("implement a test", signal, () => {}),
-		/Local Laya/,
+		/Classifier unavailable/,
 	);
 });
 
-test("resumed questions use Laya even before any main text is available locally", async () => {
+test("resumed questions use the classifier even before any main text is available locally", async () => {
 	const { send, turns, inputs } = session("resume");
 	await send("Why is the ocean blue?");
 	await send("Why this key?");
@@ -93,7 +93,7 @@ test("resumed questions use Laya even before any main text is available locally"
 	);
 	assert.equal(inputs[0].project, "");
 });
-test("a preview classifies ordinary questions locally while retaining the safety guards", async () => {
+test("a preview classifies ordinary questions while retaining the safety guards", async () => {
 	const { router, turns, inputs } = session("preview");
 	assert.equal((await router.classify("Why is the ocean blue?", signal)).route, "fresh");
 	assert.equal((await router.classify("What did we choose?", signal)).route, "side");

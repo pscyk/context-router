@@ -1,8 +1,8 @@
-"""Run real Pi and Laya against a local, recording model. No API key is needed.
+"""Run real Pi against a local, recording model. No API key is needed.
 
-PI_CONTEXT_ROUTER_DIR=/path/to/prepared/router python3 tests/pi-smoke.py
+PI_CONTEXT_ROUTER_DIR=/path/to/prepared/router python3 tests/pi-smoke.py --laya
 Set PI_CONTEXT_ROUTER_PACKAGE to test a different local package directory.
-Only the local .venv and model are reused. Pi settings and the route DB are temporary.
+Only --laya reuses the local .venv and model. Pi settings and the route DB are temporary.
 """
 
 import argparse
@@ -374,7 +374,7 @@ test("session shortcut binding", () => assert.equal(switchSession, "Ctrl+Shift+S
     print("PASS: automatic side task wrote and ran a Node test, kept the project rule on main, 6 SQLite rows")
 
 
-def run(side_tools):
+def run(side_tools, laya):
     source = Path(os.environ.get("PI_CONTEXT_ROUTER_DIR", "~/.pi/agent/context-router")).expanduser().resolve()
     with tempfile.TemporaryDirectory(prefix="pi-context-router-test-") as folder:
         tmp = Path(folder)
@@ -382,7 +382,7 @@ def run(side_tools):
         router.mkdir()
         if not side_tools:
             (router / "config.json").write_text(json.dumps({"saveHistory": True, "sideTools": False}))
-        for name in (".venv", "model"):
+        for name in (".venv", "model") if laya else ():
             (router / name).symlink_to((source / name).resolve(strict=True), target_is_directory=True)
         with mock_provider(NATIVE if side_tools else ANSWERS) as (endpoint, requests):
             if side_tools:
@@ -406,7 +406,8 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O to enable smoke assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--side-tools", action="store_true", help="Run only the default tool-enabled side test")
+    parser.add_argument("--laya", action="store_true", help="Use an existing optional Laya installation")
     args = parser.parse_args()
     if not args.side_tools:
-        run(False)
-    run(True)
+        run(False, args.laya)
+    run(True, args.laya)

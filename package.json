@@ -1,7 +1,7 @@
 {
 	"name": "pi-context-router",
 	"version": "0.1.0",
-	"description": "Route Pi and OpenCode prompts between main, side and fresh contexts with local Laya MLX.",
+	"description": "Route Pi and OpenCode prompts between main, side and fresh contexts with local rules or a configurable classifier.",
 	"private": true,
 	"type": "module",
 	"keywords": [
@@ -59,6 +59,7 @@
 		"opencode/setup.sh",
 		"opencode/README.md",
 		"docs/pi.md",
+		"docs/classifiers.md",
 		"docs/whiteboard/routes.svg"
 	],
 	"prettier": {

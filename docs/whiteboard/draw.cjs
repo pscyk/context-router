@@ -52,7 +52,7 @@ async function draw() {
     </g>`).join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="806" height="246" viewBox="0 0 806 246" role="img" aria-labelledby="title desc">
   <title id="title">How Context Router works</title>
-  <desc id="desc">Local Laya routes a prompt to Main, which reads and updates project context, Side, which uses context but keeps the exchange separate, or Fresh, which has no history or tools.</desc>
+  <desc id="desc">The router sends a prompt to Main, which reads and updates project context, Side, which uses context but keeps the exchange separate, or Fresh, which has no history or tools.</desc>
   <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1" fill="#dee4e8"/></pattern></defs>
   <rect width="806" height="246" rx="14" fill="#fff"/>
   <rect width="806" height="246" rx="14" fill="url(#dots)"/>
@@ -64,9 +64,8 @@ async function draw() {
     ${stroke("M176 124Q192 120 205 123M197 116L206 123L197 130")}
     <g id="classifier">
       ${stroke("M295 88C257 76 217 89 216 120C211 150 248 169 281 157C325 143 326 99 289 88C267 81 242 84 232 92", ink, 3.4, "#fff")}
-      ${stroke("M237 134Q263 130 292 132", "#ffe28b", 13)}
-      ${label("Laya", 265, 131, 34, bold, ink, true)}
-      ${label("on device", 264, 189, 18, pen, ink, true)}
+      ${stroke("M232 133Q263 130 298 132", "#ffe28b", 13)}
+      ${label("Router", 265, 131, 28, bold, ink, true)}
       ${stroke("M241 71L235 61M258 66L258 51M274 69L280 58", ink, 2.8)}
     </g>
     ${stroke("M303 94C321 82 315 52 349 49M339 42L350 49L341 58", blue, 3.5)}

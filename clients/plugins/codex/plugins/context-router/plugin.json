@@ -10,7 +10,7 @@
         "displayName": "Context Router",
         "composerIcon": "./assets/logo.svg",
         "logo": "./assets/logo.svg",
-        "shortDescription": "Preview local routing and start codex-router",
+        "shortDescription": "Preview routing and start codex-router",
         "category": "Productivity",
         "defaultPrompt": [
           "Preview the route for “Implement a test for this shortcut”.",

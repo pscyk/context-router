@@ -4,7 +4,7 @@
   "displayName": "Context Router",
   "logo": "assets/logo.svg",
   "version": "0.1.0",
-  "description": "Preview the route for a message with a local classifier and start an Antigravity terminal session with automatic context routing.",
+  "description": "Preview the route for a message with the configured classifier and start an Antigravity terminal session with automatic context routing.",
   "repository": "https://github.com/pscyk/context-router",
   "suggestedPrompts": [
     "Preview the route for “Implement a test for this shortcut”.",

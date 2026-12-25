@@ -305,7 +305,10 @@ export function codex(options: HostOptions): Host {
 				threadId = await until(signal, open(route, signal));
 				signal.throwIfAborted();
 				if (!threadId) {
-					if (route !== "fresh" || !options.fresh) throw new Error("Codex did not confirm fresh thread isolation.");
+					if (route !== "fresh" || !options.fresh)
+						throw new Error(
+							"Codex did not confirm fresh thread isolation. No tool-free helper is installed. Nothing was sent to the agent.",
+						);
 					options.status("Codex isolation unavailable. Using the on-device model for this fresh question.");
 					return await until(signal, options.fresh(text, signal));
 				}

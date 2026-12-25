@@ -22,15 +22,19 @@ const taskVerbs = new Set(
     search show list print execute generate try diagnose audit examine follow`.split(/\s+/),
 );
 
+export function requestText(message: string) {
+	return message.trim().replace(preamble, "").toLowerCase();
+}
+
 export function requestsAction(message: string) {
-	const request = message.replace(preamble, "").toLowerCase();
+	const request = requestText(message);
 	return taskVerbs.has(request.split(/\b/, 1)[0]);
 }
 
 // A standing rule, approval or prohibition belongs to the project even if
 // it mentions tests. Do not hand a terse approval to a new side thread.
 function projectDirective(message: string, task: boolean) {
-	const request = message.replace(preamble, "");
+	const request = requestText(message);
 	if (/^(?:do|implement|apply|change|fix) (?:it|this|that)[.!? ]*$/i.test(request)) return true;
 	if (/^(?:do not|go ahead|keep going|continue|stop|never|don['’]?t)\b/i.test(request)) return true;
 	const ongoing =

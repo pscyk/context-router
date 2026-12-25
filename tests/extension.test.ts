@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { supportsLaya } from "../portable.ts";
 import contextRouter from "../index.ts";
 
 function fixture(t: TestContext, relative = false) {
@@ -117,7 +118,15 @@ test("relative data paths disable the extension before it can create a database"
 
 test("setup holds the input lock and releases it after the installer finishes", async (t) => {
 	const ui = fixture(t);
+	await ui.fire("command", "status");
+	assert.match(ui.notices.at(-1)!, /Router on · rules/);
 	const setup = ui.fire("command", "setup");
+	if (!supportsLaya) {
+		await setup;
+		assert.match(ui.notices.at(-1)!, /optional Laya MLX/i);
+		assert.deepEqual(await ui.fire("input", { text: "New project" }), { action: "continue" });
+		return;
+	}
 	assert.deepEqual(await ui.fire("input", { text: "Check these logs." }), { action: "handled" });
 	assert.match(ui.notices.at(-1)!, /setup in progress/);
 	await ui.fire("command", "setup");

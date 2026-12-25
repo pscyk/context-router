@@ -1,15 +1,13 @@
 # Pi setup
 
-Tested with Pi 1.3.0 and Node.js 26 on Apple Silicon. Use Node.js 22.19+ with built-in SQLite and a Pi version with custom entry renderers and classifier support.
+Use Pi with Node.js 22.19+ and Git. Tested with Pi 1.3.0.
 
 ```sh
 pi install git:github.com/pscyk/context-router
 pi
 ```
 
-For **local English Laya MLX**, install [uv](https://docs.astral.sh/uv/) on an Apple Silicon Mac and run `/router setup` inside Pi. It prepares Python 3.12 and verifies a pinned [English Laya checkpoint](https://huggingface.co/aac6fef/laya-mlx) of about 843 MB. The first classification starts the local worker. It stays loaded until routing is turned off or the session closes.
-
-For **Jev, OpenAI Decisions, or another Pi classifier**, skip setup and configure a classifier below. These routes use Pi's model registry and credentials. No Python or model download is needed.
+Run `/router status` and type normally. A fresh install runs built-in English rules without an extra model or service. [Choose a classifier](classifiers.md) to use an HTTP endpoint, OpenAI Decisions, Jev or optional Laya MLX.
 
 ## Configure
 
@@ -17,7 +15,7 @@ Create `~/.pi/agent/context-router/config.json` and run `/reload`. All fields ar
 
 ```json
 {
-  "classifier": "laya",
+  "classifier": "auto",
   "enabled": true,
   "sideTools": true,
   "saveHistory": false,
@@ -29,7 +27,10 @@ Create `~/.pi/agent/context-router/config.json` and run `/reload`. All fields ar
 
 | Set `classifier` to | How Pi authenticates |
 | --- | --- |
-| `laya` | Runs locally, offline after setup |
+| `auto` | Uses an existing compatible Laya installation or built-in rules |
+| `rules` | Local rules without a model |
+| `laya` | Optional local model, offline after setup |
+| [HTTP object](classifiers.md#your-own-http-endpoint) | Optional bearer token from the environment |
 | `typesafe/jev-latest` | TypeSafe Jev via `TYPESAFE_API_KEY` |
 | `openai/gpt-6-luna` | OpenAI Decisions via `OPENAI_API_KEY`. ChatGPT sign-in alone does not work. |
 | `provider/model` | Any [Pi classifier](https://docs.earendil.com/pi/latest/models#use-classifier-models) that supports two- and three-way choices with probabilities |
@@ -47,9 +48,9 @@ For recognized action requests, remote classifiers receive only the message. For
 
 ### How routing works
 
-For a direct request such as “Implement…”, the verb selects a question about the scope of the work. Laya scores the current request for both purpose and scope in one pass and averages the scores. A one-off check or test can go to side. Product changes and ongoing instructions belong on main. Actions never route to fresh. When side tools are disabled or no tools are active, actions stay on main.
+For a direct request such as “Implement…”, the verb selects a question about the scope of the work. A one-off check or test can go to side. Product changes and ongoing instructions belong on main. Actions never route to fresh. When side tools are disabled or no tools are active, actions stay on main.
 
-Ordinary chat uses the three-way classifier once a project has started. Explicit standing instructions, approvals, long prompts and fenced code stay on main. A side or fresh route requires both a minimum score and a minimum lead over the next choice. The router can misclassify a request, especially one that combines a feature change with a test. If the classifier fails or times out, Pi keeps the prompt on main. A failed side answer never switches to main automatically. The timeout setting applies to Pi classifiers. Laya gets 20 seconds for startup and 5 seconds once warm.
+Ordinary chat uses the three-way classifier once a project has started. Explicit standing instructions, approvals, long prompts and fenced code stay on main. A side or fresh route requires both a minimum score and a minimum lead over the next choice. The router can misclassify a request, especially one that combines a feature change with a test. If the classifier fails or times out, Pi keeps the prompt on main. A failed side answer never switches to main automatically. The timeout setting applies to HTTP and Pi registry classifiers. Laya gets 20 seconds for startup and 5 seconds once warm.
 
 ### Side tools and context
 
@@ -74,6 +75,6 @@ npm test
 pi -e .
 ```
 
-Unit tests need Python 3 for the worker fixtures. After local Laya setup, `npm run smoke` runs Pi in an isolated profile, routes real inputs through MLX, inspects requests to a local test server, and checks SQLite. It does not use paid APIs.
+Unit tests need Python 3 for the worker fixtures. `npm run smoke` runs Pi in an isolated profile, inspects requests to a local test server, and checks SQLite. Add `-- --laya` to exercise a prepared local Laya installation. Neither test uses paid APIs.
 
 To remove the package, run `pi remove git:github.com/pscyk/context-router`. Pi leaves your model, configuration and optional history in the router directory.
