@@ -1,6 +1,10 @@
 # Context Router
 
-Keep project decisions in context while asking questions and running one-off tasks in the same chat. Local Laya MLX picks a route for each prompt. Your coding agent does the work.
+**Stop lobotomizing your models with bloated context.**
+
+Laya MLX routes each prompt on your device. Your coding agent does the work.
+
+<img src="docs/whiteboard/routes.svg" width="710" alt="Your prompt goes to Laya. Main reads and updates project context. Side uses that context but keeps the exchange separate. Fresh gets no history or tools.">
 
 | Route | Example | What happens |
 | --- | --- | --- |

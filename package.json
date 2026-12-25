@@ -58,7 +58,8 @@
 		"opencode/tui.tsx",
 		"opencode/setup.sh",
 		"opencode/README.md",
-		"docs/pi.md"
+		"docs/pi.md",
+		"docs/whiteboard/routes.svg"
 	],
 	"prettier": {
 		"printWidth": 120,
