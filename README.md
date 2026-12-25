@@ -14,6 +14,10 @@ For a one-off task, just type â€œImplement a test for this shortcut and run it.â
 
 The [OpenCode V2 plugin](opencode/README.md) uses the same local Laya classifier and routing policy. It includes a terminal route indicator and its own installation instructions.
 
+## Codex and Antigravity
+
+The [terminal clients and native plugins](clients/README.md) route prompts before submitting them to Codex or Antigravity. Start a routed terminal with `codex-router` or `agy-router`. The stock chat boxes stay unchanged.
+
 ## Install in Pi
 
 Tested with Pi 1.3.0 and Node.js 26 on Apple Silicon. Use Node.js 22.19+ with built-in SQLite and a Pi version with custom entry renderers and classifier support. GitHub access to this repository is required.

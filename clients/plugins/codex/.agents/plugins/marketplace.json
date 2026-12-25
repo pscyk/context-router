@@ -1,0 +1,12 @@
+{
+  "name": "context-router-local",
+  "interface": { "displayName": "Context Router" },
+  "plugins": [
+    {
+      "name": "context-router",
+      "source": { "source": "local", "path": "./plugins/context-router" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

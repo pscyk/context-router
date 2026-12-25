@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "context-router",
+  "version": "0.1.0",
+  "description": "Preview where a message would go and start a Codex terminal session with automatic context routing.",
+  "repository": "https://github.com/pscyk/pi-context-router",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Context Router",
+        "composerIcon": "./assets/logo.svg",
+        "logo": "./assets/logo.svg",
+        "shortDescription": "Preview local routing and start codex-router",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Preview the route for “Implement a test for this shortcut”.",
+          "Help me start a Codex session with automatic routing."
+        ]
+      }
+    }
+  }
+}

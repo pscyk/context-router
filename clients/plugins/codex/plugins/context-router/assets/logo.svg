@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+  <title>Context Router</title>
+  <rect x="15" y="15" width="130" height="130" rx="34" fill="#11313b"/>
+  <g fill="none" stroke-linecap="round" stroke-width="9">
+    <path d="M48 80h12c24 0 12-33 42-33M60 80c24 0 12 33 42 33" stroke="#51d4c4"/>
+    <path d="M48 80h54" stroke="#fff8e8"/>
+  </g>
+  <g fill="#fff8e8">
+    <circle cx="46" cy="80" r="12"/>
+    <circle cx="112" cy="80" r="10"/>
+  </g>
+  <g fill="#51d4c4">
+    <circle cx="112" cy="47" r="10"/>
+    <circle cx="112" cy="113" r="10"/>
+  </g>
+</svg>
