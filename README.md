@@ -2,6 +2,13 @@
 
 **Stop lobotomizing your agents with bloated context.**
 
+<p align="center">
+  <img src="docs/memes/claude-farewell.jpg" width="65%" alt="A crying Wojak holds Claude’s hands as the conversation compacts. “I’ll never forget you.”">
+  <img src="docs/memes/context-compacted.webp" width="30.7%" alt="A giant-brained Wojak starts drooling after “Context automatically compacted” appears.">
+  <br>
+  <sub>Claude’s farewell via <a href="https://x.com/cto_junior/status/2136346923137483147">@cto_junior</a> · Wojak via <a href="https://t.me/dev_meme/7875">Dev Meme</a></sub>
+</p>
+
 Keep project decisions in your coding agent’s conversation. Send one-off tasks and unrelated questions to separate contexts automatically.
 
 <img src="docs/whiteboard/routes.svg" width="710" alt="Main reads and updates project context. Side uses it but keeps the exchange separate. Fresh gets no history or tools.">

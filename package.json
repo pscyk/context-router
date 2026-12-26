@@ -60,6 +60,8 @@
 		"opencode/README.md",
 		"docs/pi.md",
 		"docs/classifiers.md",
+		"docs/memes/claude-farewell.jpg",
+		"docs/memes/context-compacted.webp",
 		"docs/whiteboard/routes.svg"
 	],
 	"prettier": {
